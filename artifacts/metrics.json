@@ -1,0 +1,29 @@
+{
+  "horizon_minutes": 24,
+  "test_rows": 849338,
+  "test_positives": 9565,
+  "test_base_rate": 0.011261712062806562,
+  "rule": {
+    "precision": 0.10250832349547016,
+    "recall": 0.807945635128071,
+    "true_positives": 7728,
+    "false_positives": 67661,
+    "false_negatives": 1837,
+    "true_negatives": 772112,
+    "false_alerts_per_100": 7.96632200608003,
+    "missed_shortages_per_100": 0.21628609575928548
+  },
+  "model_average_precision": 0.14474095867647366,
+  "dock_count_average_precision": 0.11786065645859098,
+  "threshold": 0.765694113162459,
+  "model": {
+    "precision": 0.10296824666359872,
+    "recall": 0.8421327757449033,
+    "true_positives": 8055,
+    "false_positives": 70173,
+    "false_negatives": 1510,
+    "true_negatives": 769600,
+    "false_alerts_per_100": 8.26208176250209,
+    "missed_shortages_per_100": 0.17778552237154113
+  }
+}
