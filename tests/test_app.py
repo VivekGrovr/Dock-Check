@@ -163,3 +163,34 @@ def test_station_page_shows_directions_link_and_replay_is_labelled():
     assert "google.com/maps/dir" in page
     replay = client.get("/station/7000?replay=1").get_data(as_text=True)
     assert "Historical replay" in replay
+
+
+def test_duplicate_station_in_feed_does_not_break_later_requests():
+    earlier = NOW - pd.Timedelta(minutes=12)
+    dup = station("A", 43.65, -79.38, docks=10, reported=earlier)
+    first = feeds([dup, dup], feed_time=earlier)
+    second = feeds([station("A", 43.65, -79.38, docks=4), station("A", 43.65, -79.38, docks=4)])
+    client = make_client([first, second], clock_times=[earlier, NOW])
+    assert client.get("/api/stations/A/prediction").status_code == 200
+    response = client.get("/api/stations/A/prediction")
+    assert response.status_code == 200
+    assert response.get_json()["dock_trend"] == -6
+
+
+def test_failed_fetch_is_not_retried_within_cache_window():
+    calls = []
+    def broken():
+        calls.append(1)
+        raise OSError("network down")
+    client = create_app(fetch=broken, clock=lambda: NOW, artifact=FakeArtifact()).test_client()
+    assert client.get("/api/stations/A/prediction").status_code == 503
+    assert client.get("/api/stations/A/prediction").status_code == 503
+    assert len(calls) == 1
+
+
+def test_missing_last_reported_counts_as_stale():
+    status, info = station("A", 43.65, -79.38, docks=10)
+    status["last_reported"] = None
+    body = make_client([feeds([(status, info)])]).get("/api/stations/A/prediction").get_json()
+    assert body["status"] == "stale"
+    assert body["forecast"] is None

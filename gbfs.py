@@ -18,6 +18,8 @@ def fetch_feeds():
 
 
 def to_utc(value):
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return pd.NaT
     if isinstance(value, (int, float)):
         return pd.Timestamp(value, unit="s", tz="UTC")
     return pd.Timestamp(value).tz_convert("UTC") if pd.Timestamp(value).tzinfo else pd.Timestamp(value, tz="UTC")
@@ -42,7 +44,7 @@ def parse_feeds(status_json, info_json):
         "num_bikes_available": pd.to_numeric(status[bikes_column], errors="coerce"),
         "is_installed": status["is_installed"].astype(bool),
         "is_returning": status["is_returning"].astype(bool),
-        "last_reported": status["last_reported"].map(to_utc),
+        "last_reported": pd.to_datetime(status["last_reported"].map(to_utc), utc=True),
     })
     info = pd.DataFrame({
         "station_id": info["station_id"].astype(str),
@@ -51,6 +53,8 @@ def parse_feeds(status_json, info_json):
         "lon": pd.to_numeric(info["lon"], errors="coerce"),
         "capacity": pd.to_numeric(info["capacity"], errors="coerce"),
     })
+    status = status.drop_duplicates("station_id", keep="last")
+    info = info.drop_duplicates("station_id", keep="last")
     frame = status.merge(info, on="station_id", how="inner")
     frame = frame.dropna(subset=["num_docks_available", "num_bikes_available", "capacity", "lat", "lon"])
     feed_time = min(to_utc(status_json["last_updated"]), to_utc(info_json["last_updated"]))

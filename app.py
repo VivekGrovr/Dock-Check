@@ -1,5 +1,6 @@
 """Flask service: live station status + 24-minute dock-shortage forecast for riders."""
 
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -43,19 +44,26 @@ class LiveData:
         self.fetch = fetch
         self.history = []          # list of (feed_time, frame), oldest first
         self.fetched_at = None
+        self.lock = threading.Lock()
 
-    def current(self, now):
-        if self.fetched_at is None or now - self.fetched_at > CACHE_TTL:
+    def refresh(self, now):
+        # One fetch per cache window, even when it fails, so an outage doesn't stall every request.
+        with self.lock:
+            if self.fetched_at is not None and now - self.fetched_at <= CACHE_TTL:
+                return
+            self.fetched_at = now
             try:
                 frame, feed_time = parse_feeds(*self.fetch())
-                self.fetched_at = now
-                if not self.history or self.history[-1][0] != feed_time:
-                    self.history.append((feed_time, frame))
-                self.history = [(t, f) for t, f in self.history if feed_time - t <= HISTORY_KEEP]
-            except Exception as error:     # network, HTTP or schema problems all mean "no fresh data"
-                if not self.history:
-                    raise DataUnavailable(str(error)) from error
+            except Exception:              # network, HTTP or schema problems all mean "no fresh data"
+                return
+            if not self.history or self.history[-1][0] < feed_time:
+                self.history.append((feed_time, frame))
+            self.history = [(t, f) for t, f in self.history if feed_time - t <= HISTORY_KEEP]
 
+    def current(self, now):
+        self.refresh(now)
+        if not self.history:
+            raise DataUnavailable("no live data could be fetched")
         feed_time, frame = self.history[-1]
         if now - feed_time > MAX_FEED_AGE:
             raise DataUnavailable("live feed is stale")
@@ -77,7 +85,7 @@ def load_replay(path=REPLAY_PATH):
 def score_stations(frame, observed_at, artifact):
     frame = frame.copy()
     closed = ~(frame["is_installed"] & frame["is_returning"]) | (frame["capacity"] <= 0)
-    stale = (observed_at - frame["last_reported"]) > MAX_STATION_AGE
+    stale = frame["last_reported"].isna() | ((observed_at - frame["last_reported"]) > MAX_STATION_AGE)
     full = frame["num_docks_available"] <= 0
     frame["status"] = np.select([closed, stale, full], ["closed", "stale", "full"], "open")
     frame["risk"] = None
@@ -189,4 +197,4 @@ def create_app(fetch=fetch_feeds, clock=utc_now, artifact=None):
 
 
 if __name__ == "__main__":
-    create_app().run(host="0.0.0.0", port=8080, debug=True)
+    create_app().run(host="127.0.0.1", port=8080)

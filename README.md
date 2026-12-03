@@ -35,6 +35,10 @@ Test week (849,338 observations, 9,565 shortages, base rate 1.13%):
 
 Average precision: model 0.145 vs ranking by empty docks 0.118. The model catches more shortages at the same precision. Shortages are rare, so most alerts are cautious warnings; the score is not a calibrated probability, so the app shows **high / low risk**, not a percentage.
 
+**Known limitations**
+- A station that is closed or not accepting returns 24 minutes later is left out of the labels rather than counted as a shortage, so results are slightly optimistic for those cases.
+- The archive has no per-station report time, so training could not drop stale readings. Live serving hides the forecast for stations that haven't reported for 30 minutes.
+
 Full walkthrough: [`notebooks/01_data_and_baseline.ipynb`](notebooks/01_data_and_baseline.ipynb).
 
 ## Run it locally
@@ -68,7 +72,7 @@ The image contains the trained artifact and the replay fixture only — no raw a
 gcloud run deploy dock-check --source . --region northamerica-northeast2 --allow-unauthenticated --min-instances 1
 ```
 
-`--min-instances 1` keeps one instance warm so the trend feature has a previous snapshot; a cold instance shows "warming up" until its second poll (~12 min).
+The service fetches the feed only when someone opens a page (cached for 60 s). The trend feature needs a previous fetch from 6–18 minutes earlier, so after a quiet spell the page says "warming up" and uses a trend of 0. That costs very little: re-scoring the test week with the trend forced to 0 gives recall 0.841 vs 0.842.
 
 ## Project layout
 
