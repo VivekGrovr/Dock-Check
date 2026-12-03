@@ -1,0 +1,192 @@
+"""Flask service: live station status + 24-minute dock-shortage forecast for riders."""
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from flask import Flask, abort, jsonify, render_template, request
+
+from gbfs import fetch_feeds, parse_feeds
+from predict import load_artifact, predict_risk
+
+MAX_FEED_AGE = pd.Timedelta(minutes=5)
+MAX_STATION_AGE = pd.Timedelta(minutes=30)
+CACHE_TTL = pd.Timedelta(seconds=60)
+HISTORY_KEEP = pd.Timedelta(minutes=40)
+TREND_MIN, TREND_TARGET, TREND_MAX = (pd.Timedelta(minutes=m) for m in (6, 12, 18))
+SEARCH_RADIUS_M = 1000
+REFRESH_SECONDS = 12 * 60
+REPLAY_PATH = Path(__file__).parent / "fixtures" / "replay.parquet"
+
+
+class DataUnavailable(Exception):
+    pass
+
+
+def utc_now():
+    return pd.Timestamp.now(tz="UTC")
+
+
+def add_trend(frame, prior):
+    if prior is None:
+        frame["dock_trend"] = 0.0
+        return frame
+    previous = prior.set_index("station_id")["num_docks_available"]
+    frame["dock_trend"] = (frame["num_docks_available"] - frame["station_id"].map(previous)).fillna(0).astype(float)
+    return frame
+
+
+class LiveData:
+    """Keeps recent feed snapshots so the trend feature can use the one from ~12 minutes ago."""
+
+    def __init__(self, fetch):
+        self.fetch = fetch
+        self.history = []          # list of (feed_time, frame), oldest first
+        self.fetched_at = None
+
+    def current(self, now):
+        if self.fetched_at is None or now - self.fetched_at > CACHE_TTL:
+            try:
+                frame, feed_time = parse_feeds(*self.fetch())
+                self.fetched_at = now
+                if not self.history or self.history[-1][0] != feed_time:
+                    self.history.append((feed_time, frame))
+                self.history = [(t, f) for t, f in self.history if feed_time - t <= HISTORY_KEEP]
+            except Exception as error:     # network, HTTP or schema problems all mean "no fresh data"
+                if not self.history:
+                    raise DataUnavailable(str(error)) from error
+
+        feed_time, frame = self.history[-1]
+        if now - feed_time > MAX_FEED_AGE:
+            raise DataUnavailable("live feed is stale")
+        older = [(abs(feed_time - t - TREND_TARGET), f) for t, f in self.history[:-1]
+                 if TREND_MIN <= feed_time - t <= TREND_MAX]
+        prior = min(older, key=lambda pair: pair[0])[1] if older else None
+        return add_trend(frame.copy(), prior), feed_time, prior is None
+
+
+def load_replay(path=REPLAY_PATH):
+    replay = pd.read_parquet(path)
+    times = sorted(replay["observed_at"].unique())
+    prior = replay[replay["observed_at"] == times[0]]
+    frame = replay[replay["observed_at"] == times[-1]].drop(columns=["observed_at"]).copy()
+    frame["name"] = frame["name"].str.strip()
+    return add_trend(frame.reset_index(drop=True), prior), pd.Timestamp(times[-1]), False
+
+
+def score_stations(frame, observed_at, artifact):
+    frame = frame.copy()
+    closed = ~(frame["is_installed"] & frame["is_returning"]) | (frame["capacity"] <= 0)
+    stale = (observed_at - frame["last_reported"]) > MAX_STATION_AGE
+    full = frame["num_docks_available"] <= 0
+    frame["status"] = np.select([closed, stale, full], ["closed", "stale", "full"], "open")
+    frame["risk"] = None
+
+    is_open = frame["status"] == "open"
+    if is_open.any():
+        rows = frame[is_open].assign(observed_at=observed_at)
+        result = predict_risk(artifact, rows)
+        frame.loc[is_open, "risk"] = np.where(result["alert"].to_numpy(), "high", "low")
+    return frame
+
+
+def distance_m(lat1, lon1, lat2, lon2):
+    lat1, lon1, lat2, lon2 = map(np.radians, (lat1, lon1, lat2, lon2))
+    a = np.sin((lat2 - lat1) / 2) ** 2 + np.cos(lat1) * np.cos(lat2) * np.sin((lon2 - lon1) / 2) ** 2
+    return 6_371_000 * 2 * np.arcsin(np.sqrt(a))
+
+
+def directions_url(lat, lon):
+    return f"https://www.google.com/maps/dir/?api=1&destination={lat:.6f},{lon:.6f}&travelmode=bicycling"
+
+
+def option(row):
+    return {
+        "station_id": row["station_id"], "name": row["name"], "empty_docks": int(row["num_docks_available"]),
+        "distance_m": int(round(row["distance_m"])), "directions_url": directions_url(row["lat"], row["lon"]),
+    }
+
+
+def alternatives(scored, selected):
+    candidates = scored[
+        (scored["station_id"] != selected["station_id"])
+        & (scored["status"] == "open") & (scored["risk"] == "low")
+    ].copy()
+    candidates["distance_m"] = distance_m(selected["lat"], selected["lon"], candidates["lat"], candidates["lon"])
+    nearby = candidates[candidates["distance_m"] <= SEARCH_RADIUS_M].sort_values("distance_m")
+    options = [option(row) for _, row in nearby.head(5).iterrows()]
+    return (options[0] if options else None), options[1:]
+
+
+def station_report(scored, station_id, observed_at, warming_up, mode, artifact):
+    match = scored[scored["station_id"] == station_id]
+    if match.empty:
+        return None
+    row = match.iloc[0]
+    needs_alternative = row["status"] != "open" or row["risk"] == "high"
+    recommended, others = alternatives(scored, row) if needs_alternative else (None, [])
+    forecast = None
+    if row["status"] == "open":
+        forecast = {"risk": row["risk"], "source": "rule" if artifact["threshold"] is None else "model"}
+    return {
+        "station_id": station_id, "name": row["name"], "mode": mode,
+        "observed_at": observed_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "observed_local": observed_at.tz_convert("America/Toronto").strftime("%b %-d, %-I:%M %p"),
+        "empty_docks": int(row["num_docks_available"]), "capacity": int(row["capacity"]),
+        "horizon_minutes": int(artifact["horizon_minutes"]), "status": row["status"],
+        "forecast": forecast, "dock_trend": float(row["dock_trend"]), "warming_up": bool(warming_up),
+        "recommended": recommended, "other_options": others,
+        "directions_url": directions_url(row["lat"], row["lon"]),
+    }
+
+
+def create_app(fetch=fetch_feeds, clock=utc_now, artifact=None):
+    app = Flask(__name__)
+    artifact = artifact if artifact is not None else load_artifact()
+    live = LiveData(fetch)
+
+    def snapshot():
+        if request.args.get("replay") == "1":
+            frame, observed_at, warming_up = load_replay()
+            return score_stations(frame, observed_at, artifact), observed_at, warming_up, "replay"
+        frame, observed_at, warming_up = live.current(clock())
+        return score_stations(frame, observed_at, artifact), observed_at, warming_up, "live"
+
+    @app.errorhandler(DataUnavailable)
+    def unavailable(error):
+        if request.path.startswith("/api/"):
+            return jsonify({"error": "Current station data is unavailable", "detail": str(error)}), 503
+        return render_template("unavailable.html"), 503
+
+    @app.get("/health")
+    def health():
+        return jsonify({"status": "ok", "model_loaded": True, "horizon_minutes": int(artifact["horizon_minutes"])})
+
+    @app.get("/api/stations/<station_id>/prediction")
+    def prediction(station_id):
+        scored, observed_at, warming_up, mode = snapshot()
+        report = station_report(scored, station_id, observed_at, warming_up, mode, artifact)
+        if report is None:
+            return jsonify({"error": f"Unknown station {station_id}"}), 404
+        return jsonify(report)
+
+    @app.get("/")
+    def index():
+        scored, observed_at, _, mode = snapshot()
+        stations = scored.sort_values("name")[["station_id", "name", "lat", "lon", "status"]].to_dict("records")
+        observed_local = observed_at.tz_convert("America/Toronto").strftime("%b %-d, %-I:%M %p")
+        return render_template("index.html", stations=stations, mode=mode, observed_local=observed_local)
+
+    @app.get("/station/<station_id>")
+    def station_page(station_id):
+        scored, observed_at, warming_up, mode = snapshot()
+        report = station_report(scored, station_id, observed_at, warming_up, mode, artifact)
+        if report is None:
+            abort(404)
+        return render_template("station.html", r=report, refresh_seconds=REFRESH_SECONDS)
+
+    return app
+
+
+if __name__ == "__main__":
+    create_app().run(host="0.0.0.0", port=8080, debug=True)

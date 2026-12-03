@@ -1,0 +1,165 @@
+import pandas as pd
+import pytest
+
+from app import create_app
+from gbfs import parse_feeds
+
+NOW = pd.Timestamp("2026-12-02 17:00", tz="UTC")
+
+
+def iso(ts):
+    return ts.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def station(station_id, lat, lon, docks, bikes=5, capacity=None, installed=True, returning=True, reported=None):
+    capacity = capacity if capacity is not None else docks + bikes
+    status = {
+        "station_id": station_id, "num_vehicles_available": bikes, "num_vehicles_disabled": 0,
+        "num_docks_available": docks, "num_docks_disabled": 0,
+        "last_reported": iso(reported if reported is not None else NOW - pd.Timedelta(minutes=1)),
+        "is_installed": installed, "is_renting": True, "is_returning": returning,
+    }
+    info = {"station_id": station_id, "name": [{"text": f"Station {station_id}", "language": "en"}],
+            "lat": lat, "lon": lon, "capacity": capacity}
+    return status, info
+
+
+def feeds(stations, feed_time=NOW):
+    status = {"last_updated": iso(feed_time), "version": "3.0", "data": {"stations": [s for s, _ in stations]}}
+    info = {"last_updated": iso(feed_time), "version": "3.0", "data": {"stations": [i for _, i in stations]}}
+    return status, info
+
+
+class FakeArtifact:
+    """Alerts when a station has 3 or fewer docks, so tests control risk directly."""
+    def __init__(self):
+        self.pipeline = self
+        self.threshold = 0.5
+        self.horizon_minutes = 24
+
+    def predict_proba(self, features):
+        p = (features["num_docks_available"] <= 3).astype(float).to_numpy()
+        return pd.DataFrame({"no": 1 - p, "yes": p}).to_numpy()
+
+    def __getitem__(self, key):
+        return getattr(self, key)
+
+
+DOWNTOWN = [
+    station("A", 43.6500, -79.3800, docks=10),                       # selected, low risk
+    station("FULL", 43.6501, -79.3801, docks=0),                     # closest, full
+    station("CLOSED", 43.6502, -79.3802, docks=8, returning=False),  # next, closed
+    station("RISKY", 43.6503, -79.3803, docks=2),                    # next, high risk
+    station("GOOD", 43.6540, -79.3800, docks=9),                     # ~450 m away, qualifies
+    station("FAR", 43.6900, -79.3800, docks=9),                      # ~4.4 km, outside 1 km
+]
+
+
+def make_client(feed_sequence, clock_times=None):
+    calls = iter(feed_sequence)
+    times = iter(clock_times or [NOW] * 20)
+    app = create_app(fetch=lambda: next(calls), clock=lambda: next(times), artifact=FakeArtifact())
+    app.config["TESTING"] = True
+    return app.test_client()
+
+
+def test_parse_feeds_maps_v3_fields_to_training_columns():
+    frame, feed_time = parse_feeds(*feeds([station("A", 43.65, -79.38, docks=4, bikes=11)]))
+    row = frame.iloc[0]
+    assert feed_time == NOW
+    assert (row["num_docks_available"], row["num_bikes_available"], row["capacity"]) == (4, 11, 15)
+    assert row["name"] == "Station A"
+
+
+def test_open_station_returns_low_risk_forecast():
+    body = make_client([feeds(DOWNTOWN)]).get("/api/stations/A/prediction").get_json()
+    assert body["status"] == "open"
+    assert body["empty_docks"] == 10
+    assert body["horizon_minutes"] == 24
+    assert body["forecast"]["risk"] == "low"
+    assert body["observed_at"] == "2026-12-02T17:00:00Z"
+
+
+def test_full_station_recommends_closest_qualifying_alternative():
+    body = make_client([feeds(DOWNTOWN)]).get("/api/stations/FULL/prediction").get_json()
+    assert body["status"] == "full"
+    assert body["forecast"] is None
+    assert body["recommended"]["station_id"] == "A"      # closest open, low-risk station
+
+
+def test_recommendation_skips_full_closed_and_risky_neighbours():
+    stations = [s for s in DOWNTOWN if s[0]["station_id"] != "A"]
+    body = make_client([feeds(stations)]).get("/api/stations/RISKY/prediction").get_json()
+    assert body["forecast"]["risk"] == "high"
+    assert body["recommended"]["station_id"] == "GOOD"
+    assert "FAR" not in [s["station_id"] for s in body["other_options"]]
+
+
+def test_closed_station_is_marked_and_gets_no_forecast():
+    body = make_client([feeds(DOWNTOWN)]).get("/api/stations/CLOSED/prediction").get_json()
+    assert body["status"] == "closed"
+    assert body["forecast"] is None
+
+
+def test_no_qualifying_alternative_is_reported_clearly():
+    lonely = [station("FULL", 43.65, -79.38, docks=0), station("FAR", 43.69, -79.38, docks=9)]
+    body = make_client([feeds(lonely)]).get("/api/stations/FULL/prediction").get_json()
+    assert body["recommended"] is None
+
+
+def test_unknown_station_is_404():
+    assert make_client([feeds(DOWNTOWN)]).get("/api/stations/NOPE/prediction").status_code == 404
+
+
+def test_stale_feed_is_503():
+    old = feeds(DOWNTOWN, feed_time=NOW - pd.Timedelta(minutes=6))
+    assert make_client([old]).get("/api/stations/A/prediction").status_code == 503
+
+
+def test_feed_error_is_503():
+    def broken():
+        raise OSError("network down")
+    app = create_app(fetch=broken, clock=lambda: NOW, artifact=FakeArtifact())
+    assert app.test_client().get("/api/stations/A/prediction").status_code == 503
+
+
+def test_stale_station_report_suppresses_forecast():
+    stations = [station("A", 43.65, -79.38, docks=10, reported=NOW - pd.Timedelta(minutes=40))]
+    body = make_client([feeds(stations)]).get("/api/stations/A/prediction").get_json()
+    assert body["status"] == "stale"
+    assert body["forecast"] is None
+
+
+def test_trend_uses_snapshot_from_about_12_minutes_earlier():
+    earlier = NOW - pd.Timedelta(minutes=12)
+    first = feeds([station("A", 43.65, -79.38, docks=10, reported=earlier)], feed_time=earlier)
+    second = feeds([station("A", 43.65, -79.38, docks=4)], feed_time=NOW)
+    client = make_client([first, second], clock_times=[earlier, NOW])
+    first_body = client.get("/api/stations/A/prediction").get_json()
+    second_body = client.get("/api/stations/A/prediction").get_json()
+    assert first_body["warming_up"] is True
+    assert second_body["warming_up"] is False
+    assert second_body["dock_trend"] == -6
+
+
+def test_refresh_picks_up_changed_feed():
+    later = NOW + pd.Timedelta(minutes=2)
+    first = feeds([station("A", 43.65, -79.38, docks=10)])
+    second = feeds([station("A", 43.65, -79.38, docks=1, reported=later)], feed_time=later)
+    client = make_client([first, second], clock_times=[NOW, later])
+    assert client.get("/api/stations/A/prediction").get_json()["empty_docks"] == 10
+    assert client.get("/api/stations/A/prediction").get_json()["empty_docks"] == 1
+
+
+def test_health_reports_model_loaded():
+    body = make_client([feeds(DOWNTOWN)]).get("/health").get_json()
+    assert body == {"status": "ok", "model_loaded": True, "horizon_minutes": 24}
+
+
+def test_station_page_shows_directions_link_and_replay_is_labelled():
+    client = make_client([feeds(DOWNTOWN)])
+    page = client.get("/station/FULL").get_data(as_text=True)
+    assert "Full now" in page
+    assert "google.com/maps/dir" in page
+    replay = client.get("/station/7000?replay=1").get_data(as_text=True)
+    assert "Historical replay" in replay

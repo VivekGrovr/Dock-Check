@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en"><head><title>{{ r.name }} — Dock Check</title>
+{% if r.mode == "live" %}<meta http-equiv="refresh" content="{{ refresh_seconds }}">{% endif %}
+{% include "_style.html" %}</head>
+<body><main>
+  {% set q = '?replay=1' if r.mode == 'replay' else '' %}
+  {% if r.mode == "replay" %}<div class="banner"><strong>Historical replay</strong> — {{ r.observed_local }}, October 2026 archive. Not live data.</div>{% endif %}
+  <a class="muted" href="/{{ q }}">&larr; All stations</a>
+  <h1>{{ r.name }}</h1>
+  <p class="sub">Data as of {{ r.observed_local }}{% if r.mode == "live" %} · refreshes every 12 min{% endif %}</p>
+
+  <div class="card">
+    <div class="muted">Empty docks right now</div>
+    <div class="big">{{ r.empty_docks }}<span class="muted" style="font-size:1rem"> / {{ r.capacity }}</span></div>
+    <div style="margin-top:10px">
+      {% if r.status == "full" %}<span class="pill warn">Full now</span>
+      {% elif r.status == "closed" %}<span class="pill warn">Closed for returns</span>
+      {% elif r.status == "stale" %}<span class="pill amber">Station not reporting — no forecast</span>
+      {% elif r.forecast.risk == "high" %}<span class="pill warn">High risk of no free docks in ~{{ r.horizon_minutes }} min</span>
+      {% else %}<span class="pill ok">Likely to have a free dock in ~{{ r.horizon_minutes }} min</span>{% endif %}
+    </div>
+    {% if r.warming_up and r.status == "open" %}<p class="muted">Forecast is warming up: the recent trend isn't available yet, so it uses the current count only.</p>{% endif %}
+    {% if r.status == "open" and r.forecast.risk == "low" %}<a class="btn" href="{{ r.directions_url }}">Directions to this station</a>{% endif %}
+  </div>
+
+  {% if r.status != "open" or r.forecast.risk == "high" %}
+  <div class="card">
+    {% if r.recommended %}
+      <div class="muted">Better option nearby</div>
+      <h1>{{ r.recommended.name }}</h1>
+      <p class="sub">{{ r.recommended.distance_m }} m away · {{ r.recommended.empty_docks }} empty docks · low risk</p>
+      <a class="btn" href="{{ r.recommended.directions_url }}">Directions</a>
+      {% if r.other_options %}
+        <ul class="list" style="margin-top:12px">
+          {% for o in r.other_options %}
+          <li><a href="{{ o.directions_url }}"><span>{{ o.name }}</span><span class="muted">{{ o.distance_m }} m · {{ o.empty_docks }} docks</span></a></li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+    {% else %}
+      <strong>No low-risk station within 1 km.</strong>
+      <p class="muted">Every nearby station is full, closed, or likely to fill up. Try a station further away from the list.</p>
+    {% endif %}
+  </div>
+  {% endif %}
+  {% if r.mode == "live" %}<a class="btn ghost" href="">Refresh now</a>{% endif %}
+</main></body></html>

@@ -1,13 +1,14 @@
 """Load the trained artifact and score station observations."""
 
 import sys
+from pathlib import Path
 
 import joblib
 import pandas as pd
 
 from features import build_features
 
-ARTIFACT_PATH = "artifacts/dock_risk.joblib"
+ARTIFACT_PATH = Path(__file__).parent / "artifacts" / "dock_risk.joblib"
 RULE_MAX_DOCKS = 2
 
 
