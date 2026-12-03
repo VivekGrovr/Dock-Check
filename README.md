@@ -1,0 +1,85 @@
+# Dock Check — Toronto Bike Share dock shortage forecast
+
+A phone-first web app for Bike Share Toronto riders returning a bike. Pick a station and see:
+
+- how many empty docks it has right now,
+- whether it is likely to have **zero usable docks about 24 minutes from now**,
+- and, if it is full, closed, or high risk, the nearest low-risk station within 1 km with a **Directions** link.
+
+Course: Full Stack Data Science Systems (CRN-18165). Pipeline: notebook → scripts → Flask API → Docker → cloud.
+
+## Data
+
+| Use | Source |
+|---|---|
+| Training / testing | Max Halford's [`bike-sharing-history`](https://github.com/MaxHalford/bike-sharing-history) archive — Toronto, October 2026 ([Parquet](https://storage.googleapis.com/bike-sharing-history/toronto/bike-share-toronto/2026/Oct.parquet)), snapshots every ~12 min |
+| Live predictions | Bike Share Toronto GBFS v3: [`station_status`](https://toronto.publicbikesystem.net/customer/gbfs/v3.0/station_status) + [`station_information`](https://toronto.publicbikesystem.net/customer/gbfs/v3.0/station_information) |
+
+`prepare_data.py` downloads the October file into `data/` (git-ignored) on first run.
+
+**Why 24 minutes, not 30?** Snapshots arrive every 12 minutes. A 24-minute target (window 21–27 min) keeps 3,734,849 labeled pairs; a 30-minute target (27–33 min) falls between snapshots and keeps only 1,019.
+
+## Model and results
+
+- **Label:** station is installed, accepting returns, and has ≥1 empty dock now → 1 if its snapshot nearest 24 min later shows 0 empty docks.
+- **Features:** empty docks, bikes, capacity, empty-dock share, change in empty docks since the previous snapshot (6–18 min earlier), Toronto-local hour and weekday (`zoneinfo("America/Toronto")`, DST-safe).
+- **Model:** one scikit-learn `Pipeline` — `StandardScaler` + `OneHotEncoder` → `LogisticRegression(class_weight="balanced")`, saved with its threshold as `artifacts/dock_risk.joblib`.
+- **Split (UTC dates):** train Oct 1–18, validation Oct 19–24 (threshold chosen here), test Oct 25–31 (scored once).
+
+Test week (849,338 observations, 9,565 shortages, base rate 1.13%):
+
+| | Precision | Recall (shortages caught) | False alerts / 100 | Missed / 100 |
+|---|---|---|---|---|
+| Rule: ≤ 2 empty docks | 0.103 | 0.808 | 7.97 | 0.22 |
+| Logistic regression | 0.103 | **0.842** | 8.26 | **0.18** |
+
+Average precision: model 0.145 vs ranking by empty docks 0.118. The model catches more shortages at the same precision. Shortages are rare, so most alerts are cautious warnings; the score is not a calibrated probability, so the app shows **high / low risk**, not a percentage.
+
+Full walkthrough: [`notebooks/01_data_and_baseline.ipynb`](notebooks/01_data_and_baseline.ipynb).
+
+## Run it locally
+
+```bash
+python3.13 -m venv .venv
+.venv/bin/pip install -r requirements.txt pytest
+.venv/bin/python prepare_data.py     # download + build labeled pairs
+.venv/bin/python train.py            # train, benchmark, save artifacts/
+.venv/bin/python predict.py          # one sample prediction from the saved artifact
+.venv/bin/python -m pytest           # 24 tests
+.venv/bin/python app.py              # http://localhost:8080
+```
+
+- `/` station list · `/station/<id>` result page · add `?replay=1` for the labelled historical replay (Oct 28, 7:49 PM rush hour)
+- `GET /api/stations/<id>/prediction` → JSON (404 unknown station, 503 when fresh live data is unavailable)
+- `GET /health` → model loaded
+
+## Docker
+
+```bash
+docker build -t dock-check .
+docker run -p 8080:8080 dock-check
+```
+
+The image contains the trained artifact and the replay fixture only — no raw archives. Gunicorn runs one worker so the in-memory snapshot history used for the trend feature is shared.
+
+## Deploy (Google Cloud Run)
+
+```bash
+gcloud run deploy dock-check --source . --region northamerica-northeast2 --allow-unauthenticated --min-instances 1
+```
+
+`--min-instances 1` keeps one instance warm so the trend feature has a previous snapshot; a cold instance shows "warming up" until its second poll (~12 min).
+
+## Project layout
+
+```
+prepare_data.py   labeled pairs from raw snapshots
+features.py       feature calculations shared by training and serving
+train.py          pipeline, threshold selection, benchmark, artifact
+predict.py        load artifact, score rows
+gbfs.py           live GBFS v3 fetch + mapping to training columns
+app.py            Flask service (pages + JSON API)
+templates/        phone views
+fixtures/         replay snapshot
+tests/            pytest suite
+```
