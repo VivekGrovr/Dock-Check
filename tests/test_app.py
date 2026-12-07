@@ -247,8 +247,20 @@ def test_station_list_api_works_in_replay_and_when_live_is_down():
     assert replay["mode"] == "replay" and len(replay["stations"]) > 1000
 
 
-def test_map_page_loads_and_is_linked_from_station_list():
+def test_home_is_full_screen_heat_map_with_search():
     client = make_client([feeds(DOWNTOWN)])
-    page = client.get("/map").get_data(as_text=True)
-    assert "leaflet" in page.lower() and "/api/stations" in page
-    assert 'href="/map"' in client.get("/").get_data(as_text=True)
+    for path in ("/", "/map"):
+        response = client.get(path)
+        page = response.get_data(as_text=True)
+        assert response.status_code == 200
+        assert "leaflet-heat.js" in page and "/api/stations" in page
+        assert 'id="search"' in page
+        assert "Historical replay" not in page
+    assert "Historical replay" in client.get("/?replay=1").get_data(as_text=True)
+
+
+def test_home_page_does_not_need_live_data_to_load():
+    def broken():
+        raise OSError("network down")
+    client = create_app(fetch=broken, clock=lambda: NOW, artifact=FakeArtifact()).test_client()
+    assert client.get("/").status_code == 200

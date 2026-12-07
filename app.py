@@ -207,16 +207,10 @@ def create_app(fetch=fetch_feeds, clock=utc_now, artifact=None):
             "horizon_minutes": int(artifact["horizon_minutes"]), "stations": stations,
         })
 
-    @app.get("/map")
-    def map_page():
-        return render_template("map.html", replay=request.args.get("replay") == "1", refresh_seconds=REFRESH_SECONDS)
-
     @app.get("/")
-    def index():
-        scored, observed_at, _, mode = snapshot()
-        stations = scored.sort_values("name")[["station_id", "name", "lat", "lon", "status"]].to_dict("records")
-        observed_local = observed_at.tz_convert("America/Toronto").strftime("%b %-d, %-I:%M %p")
-        return render_template("index.html", stations=stations, mode=mode, observed_local=observed_local)
+    @app.get("/map")
+    def home():
+        return render_template("home.html", replay=request.args.get("replay") == "1", refresh_seconds=REFRESH_SECONDS)
 
     @app.get("/station/<station_id>")
     def station_page(station_id):
