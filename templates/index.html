@@ -6,6 +6,7 @@
   <p class="sub">Pick a station to see if it will still have a free dock in about 24 minutes. Data as of {{ observed_local }}.</p>
   <input type="search" id="q" placeholder="Search station name" autocomplete="off">
   <button class="btn ghost" id="near" type="button" style="width:100%">Sort by nearest to me</button>
+  <a class="btn" href="/map{% if mode == 'replay' %}?replay=1{% endif %}">See the map: how packed are stations?</a>
   <div class="card" style="margin-top:12px; padding:4px 12px">
     <ul class="list" id="stations">
       {% for s in stations %}

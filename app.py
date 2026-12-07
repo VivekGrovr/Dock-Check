@@ -186,6 +186,31 @@ def create_app(fetch=fetch_feeds, clock=utc_now, artifact=None):
             return jsonify({"error": f"Unknown station {station_id}"}), 404
         return jsonify(report)
 
+    @app.get("/api/stations")
+    def station_list():
+        scored, observed_at, _, mode = snapshot()
+        capacity = scored["capacity"].where(scored["capacity"] > 0)
+        # Share of docks already taken by bikes: 0 = plenty of room, 1 = full.
+        fullness = ((capacity - scored["num_docks_available"]) / capacity).clip(0, 1)
+        stations = [
+            {
+                "station_id": row.station_id, "name": row.name, "lat": float(row.lat), "lon": float(row.lon),
+                "empty_docks": int(row.num_docks_available), "capacity": int(row.capacity),
+                "fullness": None if pd.isna(full) else float(full),
+                "status": row.status, "risk": row.risk,
+            }
+            for row, full in zip(scored.itertuples(index=False), fullness)
+        ]
+        return jsonify({
+            "mode": mode, "observed_at": observed_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "observed_local": observed_at.tz_convert("America/Toronto").strftime("%b %-d, %-I:%M %p"),
+            "horizon_minutes": int(artifact["horizon_minutes"]), "stations": stations,
+        })
+
+    @app.get("/map")
+    def map_page():
+        return render_template("map.html", replay=request.args.get("replay") == "1", refresh_seconds=REFRESH_SECONDS)
+
     @app.get("/")
     def index():
         scored, observed_at, _, mode = snapshot()

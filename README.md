@@ -59,6 +59,7 @@ To rebuild everything from the raw archive:
 ```
 
 - `/` station list · `/station/<id>` result page · add `?replay=1` for the labelled historical replay (Oct 27, 2:13 p.m. Toronto time)
+- `/map` heat-style map of how packed each station is (share of docks taken), with 24-minute risk dots; `GET /api/stations` returns the data for every station
 - `GET /api/stations/<id>/prediction` → JSON (404 unknown station, 503 when fresh live data is unavailable)
 - `GET /health` → model loaded
 

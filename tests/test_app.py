@@ -223,3 +223,32 @@ def test_low_risk_recommendation_does_not_mix_in_higher_risk_fallbacks():
     body = client.get('/api/stations/FULL/prediction').get_json()
     assert body['recommended']['station_id'] == 'A'
     assert body['fallback_options'] == []
+
+
+def test_station_list_api_gives_fullness_and_risk_for_map():
+    body = make_client([feeds(DOWNTOWN)]).get("/api/stations").get_json()
+    assert body["mode"] == "live"
+    assert body["observed_at"] == "2026-12-02T17:00:00Z"
+    by_id = {s["station_id"]: s for s in body["stations"]}
+    assert set(by_id) == {"A", "FULL", "CLOSED", "RISKY", "GOOD", "FAR"}
+    assert by_id["FULL"]["fullness"] == 1.0 and by_id["FULL"]["status"] == "full"
+    assert by_id["A"]["fullness"] == 5 / 15 and by_id["A"]["risk"] == "low"
+    assert by_id["RISKY"]["risk"] == "high"
+    assert by_id["CLOSED"]["risk"] is None
+    assert {"lat", "lon", "name", "empty_docks", "capacity"} <= set(by_id["A"])
+
+
+def test_station_list_api_works_in_replay_and_when_live_is_down():
+    def broken():
+        raise OSError("network down")
+    client = create_app(fetch=broken, clock=lambda: NOW, artifact=FakeArtifact()).test_client()
+    assert client.get("/api/stations").status_code == 503
+    replay = client.get("/api/stations?replay=1").get_json()
+    assert replay["mode"] == "replay" and len(replay["stations"]) > 1000
+
+
+def test_map_page_loads_and_is_linked_from_station_list():
+    client = make_client([feeds(DOWNTOWN)])
+    page = client.get("/map").get_data(as_text=True)
+    assert "leaflet" in page.lower() and "/api/stations" in page
+    assert 'href="/map"' in client.get("/").get_data(as_text=True)
