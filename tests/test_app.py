@@ -194,3 +194,32 @@ def test_missing_last_reported_counts_as_stale():
     body = make_client([feeds([(status, info)])]).get("/api/stations/A/prediction").get_json()
     assert body["status"] == "stale"
     assert body["forecast"] is None
+
+
+def test_higher_risk_return_station_keeps_directions_when_no_low_risk_option():
+    stations = [
+        station('FULL', 43.65, -79.38, docks=0),
+        station('RISKY', 43.6503, -79.3803, docks=2),
+        station('CLOSED', 43.6501, -79.3801, docks=2, returning=False),
+        station('STALE', 43.6502, -79.3802, docks=2,
+                reported=NOW - pd.Timedelta(minutes=40)),
+        station('FAR', 43.69, -79.38, docks=2),
+    ]
+    client = make_client([feeds(stations)])
+    body = client.get('/api/stations/FULL/prediction').get_json()
+    assert body['recommended'] is None
+    assert [item['station_id'] for item in body['fallback_options']] == ['RISKY']
+    assert body['fallback_options'][0]['directions_url'] == (
+        'https://www.google.com/maps/dir/?api=1&destination='
+        '43.650300,-79.380300&travelmode=bicycling'
+    )
+    page = client.get('/station/FULL').get_data(as_text=True)
+    assert 'Higher-risk options' in page
+    assert '43.650300,-79.380300' in page
+
+
+def test_low_risk_recommendation_does_not_mix_in_higher_risk_fallbacks():
+    client = make_client([feeds(DOWNTOWN)])
+    body = client.get('/api/stations/FULL/prediction').get_json()
+    assert body['recommended']['station_id'] == 'A'
+    assert body['fallback_options'] == []

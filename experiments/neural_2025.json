@@ -1,0 +1,42 @@
+{
+  "training_epochs": 44,
+  "validation": {
+    "precision": 0.09609776419941675,
+    "recall": 0.9010416666666666,
+    "tp": 692,
+    "fp": 6509,
+    "fn": 76,
+    "tn": 162361,
+    "alerts": 7201,
+    "threshold": 0.3295842707157135
+  },
+  "test_at_validation_threshold": {
+    "precision": 0.058286211396259245,
+    "recall": 0.8993288590604027,
+    "tp": 402,
+    "fp": 6495,
+    "fn": 45,
+    "tn": 247598,
+    "alerts": 6897,
+    "threshold": 0.3295842707157135
+  },
+  "test_oracle_recall90_diagnostic_only": {
+    "precision": 0.05756320525639194,
+    "recall": 0.901565995525727,
+    "tp": 403,
+    "fp": 6598,
+    "fn": 44,
+    "tn": 247495,
+    "alerts": 7001,
+    "threshold": 0.32478126883506775
+  },
+  "test_average_precision": 0.15036267408379017,
+  "test_cohort": {
+    "rows": 254540,
+    "positives": 447,
+    "prevalence": 0.001756109059479846,
+    "first_utc": "2025-12-22 05:25:47+00:00",
+    "last_utc": "2025-12-31 23:25:00+00:00",
+    "cohort_sha256": "de4985e5de117b07e8399d7e1afae3cdf78ca8085d9bc6604d8f0eb57bd5379c"
+  }
+}

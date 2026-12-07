@@ -39,7 +39,16 @@
       {% endif %}
     {% else %}
       <strong>No low-risk station within 1 km.</strong>
-      <p class="muted">Every nearby station is full, closed, or likely to fill up. Try a station further away from the list.</p>
+      {% if r.fallback_options %}
+        <h2 style="font-size:1rem">Higher-risk options</h2>
+        <p class="muted">These stations accept returns and have docks now, but may fill up before you arrive. Check again before riding.</p>
+        {% for o in r.fallback_options %}
+          <p><strong>{{ o.name }}</strong><br><span class="muted">{{ o.distance_m }} m away · {{ o.empty_docks }} empty docks · high risk</span></p>
+          <a class="btn ghost" href="{{ o.directions_url }}">Directions to {{ o.name }}</a>
+        {% endfor %}
+      {% else %}
+        <p class="muted">No nearby station currently has a fresh report of available return docks. Try a station further away from the list.</p>
+      {% endif %}
     {% endif %}
   </div>
   {% endif %}

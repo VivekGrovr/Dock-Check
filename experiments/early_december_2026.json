@@ -1,0 +1,162 @@
+{
+  "mode": "2026",
+  "target": "zero docks 24 +/- 3 minutes later; current docks > 0",
+  "training": {
+    "rows": 2963152,
+    "positives": 29467,
+    "prevalence": 0.009944478042300902,
+    "first_utc": "2025-12-01 04:12:46+00:00",
+    "last_utc": "2026-10-18 23:25:47+00:00",
+    "cohort_sha256": "fc350e1155137a279bd4a684825427b5f11cfcea72031837498ed49f8fa0b3bd"
+  },
+  "validation": {
+    "rows": 693969,
+    "positives": 7886,
+    "prevalence": 0.011363619988789125,
+    "first_utc": "2026-10-19 00:01:45+00:00",
+    "last_utc": "2026-10-24 23:25:13+00:00",
+    "cohort_sha256": "8e449d38abb15d8ab3838e798cf7fc0824bb1d1238a88c66c3a503e6da96547d"
+  },
+  "test": {
+    "rows": 247620,
+    "positives": 2101,
+    "prevalence": 0.008484775058557468,
+    "first_utc": "2026-12-01 05:02:23+00:00",
+    "last_utc": "2026-12-03 05:38:16+00:00",
+    "cohort_sha256": "110bc1eb7c2d8d097b3f798623c7fdf7174bd8bab773dc775bc5842999cd1556"
+  },
+  "models": {
+    "seasonal_baseline": {
+      "feature_columns": [
+        "num_docks_available",
+        "num_bikes_available",
+        "capacity",
+        "dock_share",
+        "dock_trend",
+        "hour",
+        "weekday"
+      ],
+      "fit_seconds": 29.04921108391136,
+      "validation_selected": {
+        "precision": 0.11285475792988314,
+        "recall": 0.9000760841998479,
+        "tp": 7098,
+        "fp": 55797,
+        "fn": 788,
+        "tn": 630286,
+        "alerts": 62895,
+        "threshold": 0.7143233737126768
+      },
+      "test_at_validation_threshold": {
+        "precision": 0.08175672803027083,
+        "recall": 0.9152784388386482,
+        "tp": 1923,
+        "fp": 21598,
+        "fn": 178,
+        "tn": 223921,
+        "alerts": 23521,
+        "threshold": 0.7143233737126768
+      },
+      "test_oracle_recall90_diagnostic_only": {
+        "precision": 0.09014205357994089,
+        "recall": 0.900047596382675,
+        "tp": 1891,
+        "fp": 19087,
+        "fn": 210,
+        "tn": 226432,
+        "alerts": 20978,
+        "threshold": 0.7673616722625258
+      },
+      "test_average_precision": 0.20199157886542918,
+      "validation_average_precision": 0.22640937034937386
+    },
+    "causal_history": {
+      "feature_columns": [
+        "num_docks_available",
+        "num_bikes_available",
+        "capacity",
+        "dock_share",
+        "dock_trend",
+        "hour",
+        "weekday",
+        "dock_lag_24",
+        "dock_lag_60",
+        "dock_lag_120",
+        "change_60",
+        "mean_120",
+        "minimum_120",
+        "zero_fraction_120",
+        "activity_120",
+        "falling_fraction_120",
+        "history_count_120",
+        "mean_360",
+        "latitude",
+        "longitude",
+        "minute_sin",
+        "minute_cos",
+        "weekend"
+      ],
+      "fit_seconds": 65.45213583437726,
+      "validation_selected": {
+        "precision": 0.13794845881758463,
+        "recall": 0.9000760841998479,
+        "tp": 7098,
+        "fp": 44356,
+        "fn": 788,
+        "tn": 641727,
+        "alerts": 51454,
+        "threshold": 0.7473834527463988
+      },
+      "test_at_validation_threshold": {
+        "precision": 0.12220049208251846,
+        "recall": 0.9219419324131366,
+        "tp": 1937,
+        "fp": 13914,
+        "fn": 164,
+        "tn": 231605,
+        "alerts": 15851,
+        "threshold": 0.7473834527463988
+      },
+      "test_oracle_recall90_diagnostic_only": {
+        "precision": 0.13233956190076282,
+        "recall": 0.900047596382675,
+        "tp": 1891,
+        "fp": 12398,
+        "fn": 210,
+        "tn": 233121,
+        "alerts": 14289,
+        "threshold": 0.8008794996480866
+      },
+      "test_average_precision": 0.27502656091959404,
+      "validation_average_precision": 0.2800963962914595
+    }
+  },
+  "input_checks": [
+    {
+      "source": "oct26",
+      "raw_rows": 3957647,
+      "prefix_rows_checked": 100,
+      "prefix_invariance": true
+    },
+    {
+      "oct26_existing_pairs_exact_match": true,
+      "rows": 3734849
+    },
+    {
+      "source": "dec25all",
+      "raw_rows": 2583463,
+      "prefix_rows_checked": 100,
+      "prefix_invariance": true
+    },
+    {
+      "git_revision": "a5e045512d987cc0c39fc81030a0bff73235cebf",
+      "git_snapshots": 246
+    },
+    {
+      "source": "dec26",
+      "raw_rows": 264927,
+      "prefix_rows_checked": 100,
+      "prefix_invariance": true
+    }
+  ]
+}

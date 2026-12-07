@@ -1,0 +1,103 @@
+{
+  "population": "open stations with at least one available dock now",
+  "horizon_minutes": 24,
+  "matching_tolerance_minutes": 3,
+  "train_months": [
+    "December 2024",
+    "October 2025",
+    "December 1\u201321 2025"
+  ],
+  "validation": "December 22\u201331 2025 (Toronto, archive coverage)",
+  "test": "January 2026 (Toronto, archive coverage)",
+  "sampled_training_rows": 402477,
+  "validation_rows": 254540,
+  "test_rows": 713637,
+  "validation_events": 447,
+  "test_events": 1986,
+  "models": {
+    "Local boosted trees": {
+      "validation_selected_level": 0.48863583545736905,
+      "validation_at_selected_level": {
+        "precision": 0.04935858277336591,
+        "recall": 0.9038031319910514,
+        "true_alerts": 404,
+        "false_alerts": 7781,
+        "missed": 43,
+        "true_negatives": 246312
+      },
+      "test_at_selected_level": {
+        "precision": 0.05619882292732856,
+        "recall": 0.8846928499496476,
+        "true_alerts": 1757,
+        "false_alerts": 29507,
+        "missed": 229,
+        "true_negatives": 682144
+      },
+      "test_precision_recall_diagnostic": {
+        "precision": 0.053268188047428944,
+        "recall": 0.9003021148036254,
+        "true_alerts": 1788,
+        "false_alerts": 31778,
+        "missed": 198,
+        "true_negatives": 679873
+      },
+      "test_average_precision": 0.11596512863867349
+    },
+    "Station history and nearby stations": {
+      "validation_selected_level": 0.3326905008921997,
+      "validation_at_selected_level": {
+        "precision": 0.06835142469470827,
+        "recall": 0.901565995525727,
+        "true_alerts": 403,
+        "false_alerts": 5493,
+        "missed": 44,
+        "true_negatives": 248600
+      },
+      "test_at_selected_level": {
+        "precision": 0.07127045616254249,
+        "recall": 0.9078549848942599,
+        "true_alerts": 1803,
+        "false_alerts": 23495,
+        "missed": 183,
+        "true_negatives": 688156
+      },
+      "test_precision_recall_diagnostic": {
+        "precision": 0.07434820574660068,
+        "recall": 0.9003021148036254,
+        "true_alerts": 1788,
+        "false_alerts": 22261,
+        "missed": 198,
+        "true_negatives": 689390
+      },
+      "test_average_precision": 0.17663384493228132
+    },
+    "Four future dock-count categories": {
+      "validation_selected_level": 0.2964484477203058,
+      "validation_at_selected_level": {
+        "precision": 0.06702988278025425,
+        "recall": 0.9082774049217002,
+        "true_alerts": 406,
+        "false_alerts": 5651,
+        "missed": 41,
+        "true_negatives": 248442
+      },
+      "test_at_selected_level": {
+        "precision": 0.07029849583041073,
+        "recall": 0.9083585095669687,
+        "true_alerts": 1804,
+        "false_alerts": 23858,
+        "missed": 182,
+        "true_negatives": 687793
+      },
+      "test_precision_recall_diagnostic": {
+        "precision": 0.07556419575690981,
+        "recall": 0.9003021148036254,
+        "true_alerts": 1788,
+        "false_alerts": 21874,
+        "missed": 198,
+        "true_negatives": 689777
+      },
+      "test_average_precision": 0.1740166837612796
+    }
+  }
+}

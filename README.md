@@ -4,7 +4,7 @@ A phone-first web app for Bike Share Toronto riders returning a bike. Pick a sta
 
 - how many empty docks it has right now,
 - whether it is likely to have **zero usable docks about 24 minutes from now**,
-- and, if it is full, closed, or high risk, the nearest low-risk station within 1 km with a **Directions** link.
+- and a nearby return station with a **Directions** link when the destination is full, closed, stale, or forecast to fill. The app prioritizes low-risk stations within 1 km.
 
 Course: Full Stack Data Science Systems (CRN-18165). Pipeline: notebook → scripts → Flask API → Docker → cloud.
 
@@ -45,17 +45,24 @@ Full walkthrough: [`notebooks/01_data_and_baseline.ipynb`](notebooks/01_data_and
 
 ```bash
 python3.13 -m venv .venv
-.venv/bin/pip install -r requirements.txt pytest
-.venv/bin/python prepare_data.py     # download + build labeled pairs
-.venv/bin/python train.py            # train, benchmark, save artifacts/
-.venv/bin/python predict.py          # one sample prediction from the saved artifact
-.venv/bin/python -m pytest           # 24 tests
-.venv/bin/python app.py              # http://localhost:8080
+.venv/bin/python -m pip install -r requirements.txt pytest
+.venv/bin/python app.py              # use the included model: http://127.0.0.1:8080
 ```
 
-- `/` station list · `/station/<id>` result page · add `?replay=1` for the labelled historical replay (Oct 28, 7:49 PM rush hour)
+To rebuild everything from the raw archive:
+
+```bash
+.venv/bin/python prepare_data.py     # download October 2026 + build labeled pairs
+.venv/bin/python train.py            # train, benchmark, save artifacts/
+.venv/bin/python predict.py          # one sample prediction from the saved artifact
+.venv/bin/python -m pytest -q        # test suite
+```
+
+- `/` station list · `/station/<id>` result page · add `?replay=1` for the labelled historical replay (Oct 27, 2:13 p.m. Toronto time)
 - `GET /api/stations/<id>/prediction` → JSON (404 unknown station, 503 when fresh live data is unavailable)
 - `GET /health` → model loaded
+
+For the recorded St. George example, open [station 7002 in replay](http://127.0.0.1:8080/station/7002?replay=1). The notebook also needs Matplotlib and a Jupyter kernel. Newer offline modeling results are in [the experiments report](experiments/README.md).
 
 ## Docker
 

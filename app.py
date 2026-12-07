@@ -118,12 +118,17 @@ def option(row):
 def alternatives(scored, selected):
     candidates = scored[
         (scored["station_id"] != selected["station_id"])
-        & (scored["status"] == "open") & (scored["risk"] == "low")
+        & (scored["status"] == "open")
     ].copy()
     candidates["distance_m"] = distance_m(selected["lat"], selected["lon"], candidates["lat"], candidates["lon"])
     nearby = candidates[candidates["distance_m"] <= SEARCH_RADIUS_M].sort_values("distance_m")
-    options = [option(row) for _, row in nearby.head(5).iterrows()]
-    return (options[0] if options else None), options[1:]
+    low_risk = nearby[nearby["risk"] == "low"]
+    options = [option(row) for _, row in low_risk.head(5).iterrows()]
+    fallback = []
+    if not options:
+        higher_risk = nearby[nearby["risk"] == "high"]
+        fallback = [option(row) for _, row in higher_risk.head(5).iterrows()]
+    return (options[0] if options else None), options[1:], fallback
 
 
 def station_report(scored, station_id, observed_at, warming_up, mode, artifact):
@@ -132,7 +137,9 @@ def station_report(scored, station_id, observed_at, warming_up, mode, artifact):
         return None
     row = match.iloc[0]
     needs_alternative = row["status"] != "open" or row["risk"] == "high"
-    recommended, others = alternatives(scored, row) if needs_alternative else (None, [])
+    recommended, others, fallback = (
+        alternatives(scored, row) if needs_alternative else (None, [], [])
+    )
     forecast = None
     if row["status"] == "open":
         forecast = {"risk": row["risk"], "source": "rule" if artifact["threshold"] is None else "model"}
@@ -144,6 +151,7 @@ def station_report(scored, station_id, observed_at, warming_up, mode, artifact):
         "horizon_minutes": int(artifact["horizon_minutes"]), "status": row["status"],
         "forecast": forecast, "dock_trend": float(row["dock_trend"]), "warming_up": bool(warming_up),
         "recommended": recommended, "other_options": others,
+        "fallback_options": fallback,
         "directions_url": directions_url(row["lat"], row["lon"]),
     }
 

@@ -1,0 +1,74 @@
+{
+  "source_url": "https://storage.googleapis.com/bike-sharing-history/toronto/bike-share-toronto/2026/Oct.parquet",
+  "source_sha256": "8945bcea24358b6545a8d42ceb608f8430b2e327c36ec022ac888312a8a914b9",
+  "fixture_sha256": "8e4e95ea9aecad7c743a8cfebb2c173153e1de8dd115bcebb982305b25ec09fd",
+  "source_attribution": "Max Halford bike-sharing-history archive of Bike Share Toronto GBFS",
+  "prior_utc": "2026-10-27 18:01:56+00:00",
+  "forecast_utc": "2026-10-27 18:13:17+00:00",
+  "forecast_local": "2026-10-27 14:13:17-04:00",
+  "requested_horizon_minutes": 24,
+  "observed_future_utc": "2026-10-27 18:38:17+00:00",
+  "observed_gap_minutes": 25.0,
+  "last_reported_note": "Replay-only proxy equal to snapshot time; source has no per-station report timestamp.",
+  "future_rows_excluded_from_scoring_fixture": true,
+  "station_rows": [
+    {
+      "station_id": "7002",
+      "name": "St. George St / Bloor St W",
+      "committed_at_utc": "2026-10-27 18:01:56+00:00",
+      "num_docks_available": 6,
+      "is_installed": true,
+      "is_returning": true,
+      "git_commit": "2baf74a2c5febb613dcc7fa4930146b7e683bba6"
+    },
+    {
+      "station_id": "7002",
+      "name": "St. George St / Bloor St W",
+      "committed_at_utc": "2026-10-27 18:13:17+00:00",
+      "num_docks_available": 3,
+      "is_installed": true,
+      "is_returning": true,
+      "git_commit": "6e43fb3b6e6f2819236b075c6953e6a397668ba6"
+    },
+    {
+      "station_id": "7002",
+      "name": "St. George St / Bloor St W",
+      "committed_at_utc": "2026-10-27 18:38:17+00:00",
+      "num_docks_available": 0,
+      "is_installed": true,
+      "is_returning": true,
+      "git_commit": "04245ee4875bfd944157f47d3f6849c086e29812"
+    },
+    {
+      "station_id": "7419",
+      "name": "Bloor St W / Huron St",
+      "committed_at_utc": "2026-10-27 18:01:56+00:00",
+      "num_docks_available": 24,
+      "is_installed": true,
+      "is_returning": true,
+      "git_commit": "2baf74a2c5febb613dcc7fa4930146b7e683bba6"
+    },
+    {
+      "station_id": "7419",
+      "name": "Bloor St W / Huron St",
+      "committed_at_utc": "2026-10-27 18:13:17+00:00",
+      "num_docks_available": 23,
+      "is_installed": true,
+      "is_returning": true,
+      "git_commit": "6e43fb3b6e6f2819236b075c6953e6a397668ba6"
+    },
+    {
+      "station_id": "7419",
+      "name": "Bloor St W / Huron St",
+      "committed_at_utc": "2026-10-27 18:38:17+00:00",
+      "num_docks_available": 23,
+      "is_installed": true,
+      "is_returning": true,
+      "git_commit": "04245ee4875bfd944157f47d3f6849c086e29812"
+    }
+  ],
+  "snapshots": {
+    "2026-10-27 18:01:56+00:00": 1072,
+    "2026-10-27 18:13:17+00:00": 1072
+  }
+}

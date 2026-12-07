@@ -1,0 +1,154 @@
+{
+  "mode": "2025",
+  "target": "zero docks 24 +/- 3 minutes later; current docks > 0",
+  "training": {
+    "rows": 1767963,
+    "positives": 17666,
+    "prevalence": 0.009992290562641865,
+    "first_utc": "2024-12-01 03:11:52+00:00",
+    "last_utc": "2025-12-15 04:22:53+00:00",
+    "cohort_sha256": "b26bbd0c756f70e36018ba7ae608beb285e79c94f37bacb8895f8f82cb491d83"
+  },
+  "validation": {
+    "rows": 169638,
+    "positives": 768,
+    "prevalence": 0.0045272875181268345,
+    "first_utc": "2025-12-15 05:25:45+00:00",
+    "last_utc": "2025-12-22 04:08:45+00:00",
+    "cohort_sha256": "dccfeb95d3505159debc16a4736da2c5a4c51ff94994499d1f77d2a4cb40d66e"
+  },
+  "test": {
+    "rows": 254540,
+    "positives": 447,
+    "prevalence": 0.001756109059479846,
+    "first_utc": "2025-12-22 05:25:47+00:00",
+    "last_utc": "2025-12-31 23:25:00+00:00",
+    "cohort_sha256": "de4985e5de117b07e8399d7e1afae3cdf78ca8085d9bc6604d8f0eb57bd5379c"
+  },
+  "models": {
+    "seasonal_baseline": {
+      "feature_columns": [
+        "num_docks_available",
+        "num_bikes_available",
+        "capacity",
+        "dock_share",
+        "dock_trend",
+        "hour",
+        "weekday"
+      ],
+      "fit_seconds": 23.4942436250858,
+      "validation_selected": {
+        "precision": 0.07651481645289694,
+        "recall": 0.9010416666666666,
+        "tp": 692,
+        "fp": 8352,
+        "fn": 76,
+        "tn": 160518,
+        "alerts": 9044,
+        "threshold": 0.8036681239957866
+      },
+      "test_at_validation_threshold": {
+        "precision": 0.042811893327883925,
+        "recall": 0.9373601789709173,
+        "tp": 419,
+        "fp": 9368,
+        "fn": 28,
+        "tn": 244725,
+        "alerts": 9787,
+        "threshold": 0.8036681239957866
+      },
+      "test_oracle_recall90_diagnostic_only": {
+        "precision": 0.04784518580078357,
+        "recall": 0.901565995525727,
+        "tp": 403,
+        "fp": 8020,
+        "fn": 44,
+        "tn": 246073,
+        "alerts": 8423,
+        "threshold": 0.832951308507725
+      },
+      "test_average_precision": 0.09699504852522688,
+      "validation_average_precision": 0.151501025652125
+    },
+    "causal_history": {
+      "feature_columns": [
+        "num_docks_available",
+        "num_bikes_available",
+        "capacity",
+        "dock_share",
+        "dock_trend",
+        "hour",
+        "weekday",
+        "dock_lag_24",
+        "dock_lag_60",
+        "dock_lag_120",
+        "change_60",
+        "mean_120",
+        "minimum_120",
+        "zero_fraction_120",
+        "activity_120",
+        "falling_fraction_120",
+        "history_count_120",
+        "mean_360",
+        "latitude",
+        "longitude",
+        "minute_sin",
+        "minute_cos",
+        "weekend"
+      ],
+      "fit_seconds": 54.234342915937304,
+      "validation_selected": {
+        "precision": 0.10720371804802478,
+        "recall": 0.9010416666666666,
+        "tp": 692,
+        "fp": 5763,
+        "fn": 76,
+        "tn": 163107,
+        "alerts": 6455,
+        "threshold": 0.7995896360952303
+      },
+      "test_at_validation_threshold": {
+        "precision": 0.06608811748998665,
+        "recall": 0.8859060402684564,
+        "tp": 396,
+        "fp": 5596,
+        "fn": 51,
+        "tn": 248497,
+        "alerts": 5992,
+        "threshold": 0.7995896360952303
+      },
+      "test_oracle_recall90_diagnostic_only": {
+        "precision": 0.061376789521778864,
+        "recall": 0.901565995525727,
+        "tp": 403,
+        "fp": 6163,
+        "fn": 44,
+        "tn": 247930,
+        "alerts": 6566,
+        "threshold": 0.7734391473509776
+      },
+      "test_average_precision": 0.1597851982221177,
+      "validation_average_precision": 0.22353494579073568
+    }
+  },
+  "input_checks": [
+    {
+      "source": "oct25",
+      "raw_rows": 2655061,
+      "prefix_rows_checked": 100,
+      "prefix_invariance": true
+    },
+    {
+      "source": "dec24",
+      "raw_rows": 2357877,
+      "prefix_rows_checked": 100,
+      "prefix_invariance": true
+    },
+    {
+      "source": "dec25",
+      "raw_rows": 2583463,
+      "prefix_rows_checked": 100,
+      "prefix_invariance": true
+    }
+  ]
+}

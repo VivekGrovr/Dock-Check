@@ -1,0 +1,71 @@
+{
+  "population": "all open stations",
+  "horizon_minutes": 24,
+  "matching_tolerance_minutes": 3,
+  "train_months": [
+    "December 2024",
+    "October 2025",
+    "December 1\u201321 2025"
+  ],
+  "validation": "December 22\u201331 2025 (Toronto, archive coverage)",
+  "test": "January 2026 (Toronto, archive coverage)",
+  "sampled_training_rows": 510491,
+  "validation_rows": 262085,
+  "test_rows": 740484,
+  "validation_events": 7484,
+  "test_events": 26930,
+  "models": {
+    "Station history and nearby stations": {
+      "validation_selected_level": 0.9792040231925974,
+      "validation_at_selected_level": {
+        "precision": 0.943845399803949,
+        "recall": 0.9005879208979155,
+        "true_alerts": 6740,
+        "false_alerts": 401,
+        "missed": 744,
+        "true_negatives": 254200
+      },
+      "test_at_selected_level": {
+        "precision": 0.9431138909781878,
+        "recall": 0.884663943557371,
+        "true_alerts": 23824,
+        "false_alerts": 1437,
+        "missed": 3106,
+        "true_negatives": 712117
+      },
+      "test_precision_recall_diagnostic": {
+        "precision": 0.9392143189214319,
+        "recall": 0.9002227998514668,
+        "true_alerts": 24243,
+        "false_alerts": 1569,
+        "missed": 2687,
+        "true_negatives": 711985
+      },
+      "test_average_precision": 0.9605791039840217,
+      "already_full_now": {
+        "precision": 0.9431138909781878,
+        "recall": 0.9550994227068633,
+        "true_alerts": 23824,
+        "false_alerts": 1437,
+        "missed": 1120,
+        "true_negatives": 466
+      },
+      "at_least_one_dock_now": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "true_alerts": 0,
+        "false_alerts": 0,
+        "missed": 1986,
+        "true_negatives": 711651
+      }
+    }
+  },
+  "persistence_rule": {
+    "precision": 0.9291168473199986,
+    "recall": 0.9262532491645006,
+    "true_alerts": 24944,
+    "false_alerts": 1903,
+    "missed": 1986,
+    "true_negatives": 711651
+  }
+}
