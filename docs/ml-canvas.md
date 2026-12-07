@@ -9,7 +9,7 @@ Binary classification for each (station, time) pair. For a Bike Share Toronto st
 The rider picks their **destination station** (search by name, or "sort by nearest" using their location once — no continuous GPS tracking). The app shows empty docks now and the ~24-minute risk. If the station is full, closed, or **high risk**, it recommends the nearest **low-risk** station within 1 km with a Directions link. If none qualifies, it lists higher-risk nearby stations with a warning. The page refreshes every 12 minutes.
 
 ## Value Proposition
-Helps riders returning a bike avoid arriving at a full station. They check their destination before or during the ride and get a reliable nearby alternative with directions, through a phone web page — no app install needed.
+Helps Bike Share Toronto riders (the city's docked system, run by the Toronto Parking Authority) avoid arriving at a full station when returning a bike. They check their destination before or during the ride and get a reliable nearby alternative with directions, through a phone web page — no app install needed.
 
 ## Data Collection
 Historical: Max Halford's `bike-sharing-history` archive of Toronto's public GBFS feed, captured every ~12 minutes since April 2024 (monthly Parquet). Training uses October 2026. Live: the app reads the official GBFS feeds when a rider opens a page (cached 60 s). New months can be added from the archive to retrain.
@@ -17,6 +17,7 @@ Historical: Max Halford's `bike-sharing-history` archive of Toronto's public GBF
 ## Data Sources
 - Historical station status: `github.com/MaxHalford/bike-sharing-history` (Toronto archive, Parquet).
 - Live status, capacity and location: Bike Share Toronto GBFS v3 — `station_status` and `station_information`.
+- Operator: Bike Share Toronto (Toronto Parking Authority), a docked system; its feed is hosted on PBSC Urban Solutions' platform. Dockless services are out of scope (no docks to fill).
 
 ## Impact Simulation
 - **False positive:** we warn the station will be full, but a dock is still free → the rider takes an unnecessary short detour (usually a few hundred metres).

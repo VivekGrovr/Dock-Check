@@ -10,6 +10,8 @@ Course: Full Stack Data Science Systems (CRN-18165). Pipeline: notebook → scri
 
 ## Data
 
+The project covers **Bike Share Toronto** only — the city's docked bike-share system, run by the Toronto Parking Authority (its live feed is hosted on PBSC Urban Solutions' platform). Dockless services are out of scope because they have no docks to fill.
+
 | Use | Source |
 |---|---|
 | Training / testing | Max Halford's [`bike-sharing-history`](https://github.com/MaxHalford/bike-sharing-history) archive — Toronto, October 2026 ([Parquet](https://storage.googleapis.com/bike-sharing-history/toronto/bike-share-toronto/2026/Oct.parquet)), snapshots every ~12 min |
