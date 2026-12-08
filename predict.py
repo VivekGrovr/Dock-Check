@@ -30,9 +30,11 @@ def main():
     sample = pd.DataFrame({
         "observed_at": [pd.Timestamp.now(tz="UTC")],
         "num_docks_available": [3], "num_bikes_available": [16], "capacity": [19], "dock_trend": [-4.0],
+        "station_id": ["7002"], "lat": [43.6673], "lon": [-79.3994], "nearby_fullness": [0.7], "nearby_full": [1.0],
     })
     result = predict_risk(artifact, sample).iloc[0]
-    print(f"Sample station: 3 empty docks, lost 4 docks since last poll")
+    print(f"Model: {artifact.get('model_name', 'logistic')}")
+    print("Sample station: 3 empty docks, lost 4 docks since last poll, neighbours 70% full")
     print(f"Shortage risk in {artifact['horizon_minutes']} min: {result['probability']:.1%} | alert: {result['alert']}")
 
 

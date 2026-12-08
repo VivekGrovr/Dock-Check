@@ -9,6 +9,8 @@ def make_rows(rows):
     df["num_docks_available"] = df["docks"]
     df["num_bikes_available"] = df["bikes"]
     df["capacity"] = 20
+    df["lat"] = 43.65 + df["station_id"].map(lambda sid: 0.05 * (ord(sid) - ord("A")))
+    df["lon"] = -79.38
     df["is_installed"] = df["installed"]
     df["is_returning"] = df["returning"]
     df["is_renting"] = True
@@ -79,3 +81,12 @@ def test_split_by_utc_date():
     assert assign_split(pd.Timestamp("2026-10-18 23:59", tz="UTC")) == "train"
     assert assign_split(pd.Timestamp("2026-10-19 00:00", tz="UTC")) == "validation"
     assert assign_split(pd.Timestamp("2026-10-25 00:00", tz="UTC")) == "test"
+
+
+def test_pairs_carry_neighbourhood_features():
+    df = make_rows([
+        ("A", 0, 3, 17, True, True), ("A", 24, 0, 20, True, True),
+        ("B", 0, 5, 15, True, True), ("B", 24, 4, 16, True, True),
+    ])
+    pairs = build_pairs(df)
+    assert {"nearby_fullness", "nearby_full", "lat", "lon"} <= set(pairs.columns)

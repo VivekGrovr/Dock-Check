@@ -264,3 +264,18 @@ def test_home_page_does_not_need_live_data_to_load():
         raise OSError("network down")
     client = create_app(fetch=broken, clock=lambda: NOW, artifact=FakeArtifact()).test_client()
     assert client.get("/").status_code == 200
+
+
+def test_app_computes_neighbourhood_features_from_the_whole_snapshot():
+    seen = {}
+
+    class Recording(FakeArtifact):
+        def predict_proba(self, features):
+            seen["features"] = features
+            return super().predict_proba(features)
+
+    app = create_app(fetch=lambda: feeds(DOWNTOWN), clock=lambda: NOW, artifact=Recording())
+    app.test_client().get("/api/stations/A/prediction")
+    row = seen["features"].set_index("station_id").loc["A"]
+    assert row["nearby_full"] == 1          # FULL is ~15 m away; it is not scored but still counts as a neighbour
+    assert 0 < row["nearby_fullness"] < 1

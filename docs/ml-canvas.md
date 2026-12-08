@@ -23,16 +23,16 @@ Historical: Max Halford's `bike-sharing-history` archive of Toronto's public GBF
 - **False positive:** we warn the station will be full, but a dock is still free → the rider takes an unnecessary short detour (usually a few hundred metres).
 - **False negative:** we say it's fine, but it fills → the rider reaches a full station with no guidance, loses time searching, and may go over their included ride time.
 - **False negatives cost more**, so we maximise recall: the alert threshold catches as many shortages as possible while keeping precision at least as good as the simple "≤ 2 docks" rule.
-- **Test week (Oct 25–31):** recall 84% vs 81% for the rule; 1,510 vs 1,837 missed shortages; ~8 false warnings per 100 checks. Precision is ~10% because shortages are rare (1.1% base rate) — 9× better than chance. Raising precision to 20% would cut recall to 20%, so we accept the cheaper error.
+- **Test week (Oct 25–31):** boosted trees catch 95% of shortages vs 84% (logistic regression) and 81% (rule), all at ~10% precision; missed shortages 519 vs 1,510 vs 1,837; about 9 false warnings per 100 checks. Precision is ~10% because shortages are rare (1.1% base rate) — 9× better than chance. The boosted model could instead run at 20% precision while still catching 77% of shortages (validation week); we keep high recall because misses are the costlier error.
 
 ## Making Predictions
 Real time, on request: when a rider opens a station page the Flask service fetches the live feed (cached 60 s), computes the features, and scores all ~1,000 stations in well under a second. The page refreshes every 12 minutes. Served as a phone web page and a JSON API, packaged with Docker and deployed to a public cloud URL.
 
 ## Building Models
-One city-wide scikit-learn model: scaling + one-hot time features → logistic regression with balanced class weights, compared against the "≤ 2 docks" rule. Trained Oct 1–18, threshold chosen on Oct 19–24, tested once on Oct 25–31. Trains in about 5 seconds on a laptop. Retrain monthly as new archive months arrive. (Experiments with boosted trees and a neural network only raised precision from ~10% to ~12–13%, so the simple model is kept.)
+Three approaches compared: the "≤ 2 docks" rule (benchmark), logistic regression, and gradient-boosted trees (scikit-learn HistGradientBoosting, balanced class weights) with a target-encoded station feature. Trained Oct 1–18; model and alert threshold chosen on Oct 19–24; tested once on Oct 25–31. Boosted trees won and are used by the app (trains in under a minute on a laptop). One city-wide model; retrain monthly as new archive months arrive, and switch only if the new model does at least as well on unseen dates.
 
 ## Features
-Empty docks now, bikes now, capacity, share of docks empty, change in empty docks since the snapshot ~12 minutes earlier, and Toronto-local hour and weekday (daylight-saving aware). The same code computes features for training and for live predictions.
+Station now: empty docks, bikes, capacity, share of docks empty, change in empty docks since the snapshot ~12 minutes earlier. Time: Toronto-local hour and weekday (daylight-saving aware). Place: latitude/longitude; how packed the stations within 500 m are right now (average share of docks taken, number that are full); and each station's learned tendency to fill (target encoding, cross-fitted to avoid leakage). The same code computes features for training and for live predictions.
 
 ## Monitoring
 - **Feed health:** age of the last GBFS update, fetch errors, stations not reporting.

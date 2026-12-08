@@ -11,10 +11,10 @@
 | Part | Status |
 |---|---|
 | Data pipeline (real Toronto data, labels) | Done |
-| Baseline model + benchmark vs a simple rule | Done |
-| Notebook → scripts (`prepare_data.py`, `train.py`, `predict.py`) | Done |
+| Baseline (logistic regression) + stronger model (boosted trees) vs a simple rule | Done; boosted trees used by the app |
+| Notebooks (data + baseline; model comparison) → scripts (`prepare_data.py`, `train.py`, `predict.py`) | Done |
 | Flask app: heat map home screen, station results, JSON API | Done, works on live data |
-| Automated tests | 33 tests, all passing |
+| Automated tests | 38 tests, all passing |
 | ML Canvas (Google Doc + `docs/ml-canvas.md`) | Done, updated for the professor's feedback |
 | Dockerfile + pinned requirements | Written, **not yet built** (Docker isn't installed on Vivek's Mac) |
 | Public cloud URL | **Not done**. Needs a Google Cloud project with billing |
@@ -32,24 +32,26 @@ The professor said to verify first that we could get **historical snapshots of e
 - **Shortages are rare:** 1.17% of rows (43,694 positives). That rarity drives every modelling choice below.
 - **Split by date, not randomly**, so the model is always tested on the future: train Oct 1–18, validation Oct 19–24, test Oct 25–31.
 
-### Step 3 — Trained a baseline model (`features.py`, `train.py`)
-Following the professor's advice to *"give a baseline model … and move on to the deployment side quickly"*:
-- **Features:** empty docks now, bikes now, capacity, share of docks empty, change in empty docks since the previous snapshot (~12 min earlier), Toronto-local hour and weekday (daylight-saving aware).
-- **Model:** one scikit-learn `Pipeline`: scaling + one-hot time features → `LogisticRegression(class_weight="balanced")`. "Balanced" makes the model pay attention to the rare shortages.
-- **Baseline to beat:** a simple rule, *"warn if 2 or fewer empty docks"*.
-- **Threshold:** chosen on the validation week as the setting that catches the most shortages while keeping precision at least as good as the rule. The test week was scored only once, at the end.
-- The whole pipeline is saved as one file (`artifacts/dock_risk.joblib`), so training and the live app always compute features the same way.
+### Step 3 — Baseline first, then a stronger model (`features.py`, `train.py`, both notebooks)
+Following the professor's advice to *"give a baseline model … and move on to the deployment side quickly"*, we first built a **logistic regression** on the station's own counts, recent change and time of day. Then, as AI students, we went further with **gradient-boosted trees** (`HistGradientBoostingClassifier`) and richer features:
+- **Location** (latitude/longitude).
+- **Neighbourhood pressure:** how packed the stations within 500 m are *right now* (average share of docks taken, number that are full), computed from the same live snapshot, so the app needs no extra history.
+- **Station tendency:** each station's learned likelihood of filling up (`TargetEncoder`, cross-fitted so a row never sees its own label).
+
+All three methods (rule, logistic, boosted) are compared the same way: each alert threshold is the one that catches the most shortages while keeping precision at least as good as the rule's, chosen on the validation week; the best model on validation is saved; the test week is scored once.
 
 ### Step 4 — Results on the untouched test week (Oct 25–31)
 
-| | Shortages caught (recall) | Warnings that were real (precision) | Missed shortages |
-|---|---|---|---|
-| Rule: ≤ 2 empty docks | 80.8% | 10.3% | 1,837 |
-| **Logistic regression** | **84.2%** | 10.3% | **1,510** |
+| | Shortages caught (recall) | Warnings that were real (precision) | Missed shortages | Average precision |
+|---|---|---|---|---|
+| Rule: ≤ 2 empty docks | 80.8% | 10.3% | 1,837 | 0.118 |
+| Logistic regression | 84.2% | 10.3% | 1,510 | 0.145 |
+| **Boosted trees (in the app)** | **94.6%** | **10.6%** | **519** | **0.277** |
 
-- The model catches **327 more shortages** than the rule at the same precision.
-- **Why precision is only ~10%:** shortages happen in just 1.1% of cases, so 10% is about 9× better than chance. Raising precision to 20% would drop recall to about 20%. We chose to accept extra warnings, because a **missed shortage (false negative)** leaves the rider stuck at a full station, while a **false warning (false positive)** only costs a short detour.
-- Codex later tested bigger models (boosted trees, a neural network, nearby-station and trip data, in `experiments/`). They reached only ~12–13% precision at the same recall, so we kept the simple model.
+- Boosted trees miss **about a third as many** shortages as logistic regression at the same precision.
+- **Where the gain comes from** (feature-removal check on validation): trees alone on the same basic inputs already lift recall from 84% to 91%, because they capture combinations like "few docks *and* evening rush". Location, neighbourhood and station tendency add the rest; they overlap because all describe *where* the station is.
+- **Why precision is still ~10%:** shortages happen in just 1.1% of cases, so 10% is about 9× better than chance. The boosted model now gives a real choice: on validation it could run at **20% precision and still catch 77%** of shortages (logistic regression could only catch ~20% there). We kept high recall because a **missed shortage (false negative)** strands the rider while a **false warning (false positive)** only costs a short detour.
+- Codex's separate experiments (`experiments/`) also tried a neural network and trip/nearby-station data on winter months; results are consistent with trees + history-type features being the useful direction.
 
 ### Step 5 — Built the app (`app.py`, `gbfs.py`, `templates/`)
 - **Live data:** reads Bike Share Toronto's official GBFS v3 feeds (`station_status` + `station_information`) and maps them to the same columns used in training.
@@ -59,7 +61,7 @@ Following the professor's advice to *"give a baseline model … and move on to t
 - **Demo backup:** a replay of a real moment, Oct 27, 2:13 PM, at St. George St / Bloor St W. It had 3 docks, the model said "high risk", and it was actually full 13 minutes later. Open `/?replay=1&station=7002`.
 
 ### Step 6 — Checked the work
-- 33 automated tests cover the labels, features, model, live-feed parsing, and every app situation (open, full, closed, not reporting, unknown station, feed down).
+- 38 automated tests cover the labels, features, model, live-feed parsing, and every app situation (open, full, closed, not reporting, unknown station, feed down).
 - An independent reviewer read the whole codebase. It found no critical issues; four real problems were fixed, each with a test first.
 - We checked the app in a phone-sized browser on live data and on the replay.
 
@@ -103,5 +105,5 @@ Operator (Bike Share Toronto / Toronto Parking Authority) is named in Value Prop
 python3.13 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt pytest
 .venv/bin/python app.py            # http://127.0.0.1:8080
-.venv/bin/python -m pytest -q      # 33 tests
+.venv/bin/python -m pytest -q      # 38 tests
 ```

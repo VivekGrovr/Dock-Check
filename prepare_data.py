@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from features import add_neighbor_features
+
 HORIZON_MINUTES = 24
 WINDOW_MINUTES = 3
 TREND_MIN_MINUTES = 6
@@ -24,8 +26,8 @@ def load_snapshots(path=RAW_PATH):
     if not Path(path).exists():
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         pd.read_parquet(ARCHIVE_URL).to_parquet(path)
-    df = pd.read_parquet(path)
-    return df[COLUMNS + [c for c in ["latitude", "longitude", "name"] if c in df.columns]]
+    df = pd.read_parquet(path).rename(columns={"latitude": "lat", "longitude": "lon"})
+    return df[COLUMNS + [c for c in ["lat", "lon", "name"] if c in df.columns]]
 
 
 def clean_snapshots(df):
@@ -55,6 +57,8 @@ def assign_split(timestamp):
 
 def build_pairs(df):
     df = add_dock_trend(clean_snapshots(df))
+    # Neighbourhood features use every station in the snapshot, including full and closed ones.
+    df = add_neighbor_features(df, "committed_at_utc")
 
     start = df[
         df["is_installed"].astype(bool)

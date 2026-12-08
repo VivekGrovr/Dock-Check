@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 from flask import Flask, abort, jsonify, render_template, request
 
+from features import add_neighbor_features
 from gbfs import fetch_feeds, parse_feeds
 from predict import load_artifact, predict_risk
 
@@ -83,7 +84,8 @@ def load_replay(path=REPLAY_PATH):
 
 
 def score_stations(frame, observed_at, artifact):
-    frame = frame.copy()
+    # Neighbourhood features come from the whole snapshot, exactly as in training.
+    frame = add_neighbor_features(frame.assign(observed_at=observed_at), "observed_at")
     closed = ~(frame["is_installed"] & frame["is_returning"]) | (frame["capacity"] <= 0)
     stale = frame["last_reported"].isna() | ((observed_at - frame["last_reported"]) > MAX_STATION_AGE)
     full = frame["num_docks_available"] <= 0
@@ -92,7 +94,7 @@ def score_stations(frame, observed_at, artifact):
 
     is_open = frame["status"] == "open"
     if is_open.any():
-        rows = frame[is_open].assign(observed_at=observed_at)
+        rows = frame[is_open]
         result = predict_risk(artifact, rows)
         frame.loc[is_open, "risk"] = np.where(result["alert"].to_numpy(), "high", "low")
     return frame

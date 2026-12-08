@@ -24,24 +24,26 @@ The project covers **Bike Share Toronto** only — the city's docked bike-share 
 ## Model and results
 
 - **Label:** station is installed, accepting returns, and has ≥1 empty dock now → 1 if its snapshot nearest 24 min later shows 0 empty docks.
-- **Features:** empty docks, bikes, capacity, empty-dock share, change in empty docks since the previous snapshot (6–18 min earlier), Toronto-local hour and weekday (`zoneinfo("America/Toronto")`, DST-safe).
-- **Model:** one scikit-learn `Pipeline` — `StandardScaler` + `OneHotEncoder` → `LogisticRegression(class_weight="balanced")`, saved with its threshold as `artifacts/dock_risk.joblib`.
-- **Split (UTC dates):** train Oct 1–18, validation Oct 19–24 (threshold chosen here), test Oct 25–31 (scored once).
+- **Features (per station, per snapshot):** empty docks, bikes, capacity, empty-dock share, change in empty docks since the previous snapshot (6–18 min earlier), Toronto-local hour and weekday (`zoneinfo("America/Toronto")`, DST-safe), location, **how packed the stations within 500 m are right now** (mean share of docks taken, number that are full), and a **learned per-station tendency to fill** (`TargetEncoder`, cross-fitted so a row never sees its own label).
+- **Models compared:** the rule (warn at ≤ 2 empty docks), logistic regression on the station's own counts and time, and gradient-boosted trees (`HistGradientBoostingClassifier`, balanced class weights) on all features. Each model's alert threshold is the one with the highest recall whose precision is at least the rule's; the model with the best validation recall is saved with its threshold as `artifacts/dock_risk.joblib`. **Boosted trees won.**
+- **Split (UTC dates):** train Oct 1–18, validation Oct 19–24 (model and threshold chosen here), test Oct 25–31 (scored once).
 
 Test week (849,338 observations, 9,565 shortages, base rate 1.13%):
 
-| | Precision | Recall (shortages caught) | False alerts / 100 | Missed / 100 |
-|---|---|---|---|---|
-| Rule: ≤ 2 empty docks | 0.103 | 0.808 | 7.97 | 0.22 |
-| Logistic regression | 0.103 | **0.842** | 8.26 | **0.18** |
+| | Recall (shortages caught) | Precision | Missed shortages | False alerts / 100 | Average precision |
+|---|---|---|---|---|---|
+| Rule: ≤ 2 empty docks | 0.808 | 0.103 | 1,837 | 7.97 | 0.118 |
+| Logistic regression | 0.842 | 0.103 | 1,510 | 8.26 | 0.145 |
+| **Boosted trees (used by the app)** | **0.946** | **0.106** | **519** | 8.98 | **0.277** |
 
-Average precision: model 0.145 vs ranking by empty docks 0.118. The model catches more shortages at the same precision. Shortages are rare, so most alerts are cautious warnings; the score is not a calibrated probability, so the app shows **high / low risk**, not a percentage.
+The boosted model misses about a third as many shortages as logistic regression at the same precision. A feature-removal check on the validation week shows trees alone (same basic inputs) already lift recall from 0.84 to 0.91; location, neighbourhood and station tendency add the rest. It also trades off better: on validation it keeps 77% recall at 20% precision (logistic: about 20%). Shortages are rare, so most alerts are cautious warnings; the score is not a calibrated probability, so the app shows **high / low risk**, not a percentage.
 
 **Known limitations**
+- The forecast is for the station about 24 minutes ahead, not for a specific rider: the app doesn't know the rider's route or arrival time.
 - A station that is closed or not accepting returns 24 minutes later is left out of the labels rather than counted as a shortage, so results are slightly optimistic for those cases.
 - The archive has no per-station report time, so training could not drop stale readings. Live serving hides the forecast for stations that haven't reported for 30 minutes.
 
-Full walkthrough: [`notebooks/01_data_and_baseline.ipynb`](notebooks/01_data_and_baseline.ipynb).
+Walkthroughs: [`notebooks/01_data_and_baseline.ipynb`](notebooks/01_data_and_baseline.ipynb) (data, labels, baseline) and [`notebooks/02_model_comparison.ipynb`](notebooks/02_model_comparison.ipynb) (rule vs logistic vs boosted trees, feature importance).
 
 ## Run it locally
 
