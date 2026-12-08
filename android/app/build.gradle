@@ -1,0 +1,30 @@
+plugins {
+    id "com.android.application"
+}
+
+def serverUrl = project.property("dockCheckUrl").toString()
+
+android {
+    namespace "ca.gbc.dockcheck"
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "ca.gbc.dockcheck"
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+        buildConfigField "String", "SERVER_URL", "\"${serverUrl}\""
+        // Plain http is only allowed when the server address itself is http (Wi-Fi testing).
+        manifestPlaceholders = [usesCleartext: serverUrl.startsWith("http:").toString()]
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

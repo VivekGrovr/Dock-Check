@@ -78,6 +78,17 @@ docker run -p 8080:8080 dock-check
 
 The image contains the trained artifact and the replay fixture only — no raw archives. Gunicorn runs one worker so the in-memory snapshot history used for the trend feature is shared.
 
+## Android app (APK)
+
+`android/` is a thin Android client: a WebView that opens the Dock Check server full screen, asks for location permission, opens Directions in Google Maps, and shows a "can't reach Dock Check" screen when offline. The model still runs on the server. The app needs no Android Studio; the Gradle wrapper downloads what it needs. You need JDK 17+ and the Android SDK (API 34).
+
+```bash
+.venv/bin/gunicorn --bind 0.0.0.0:8080 --workers 1 --threads 4 "app:create_app()"   # server reachable on your Wi-Fi
+cd android && ./gradlew assembleDebug                                                 # app/build/outputs/apk/debug/app-debug.apk
+```
+
+The server address is `dockCheckUrl` in `android/gradle.properties`. The default is a Wi-Fi test address (the phone must be on the same network; "Stations near me" needs HTTPS, so it won't work there). After deploying, set it to the public `https://` URL and rebuild. Plain `http` is then switched off automatically.
+
 ## Deploy (Google Cloud Run)
 
 ```bash
