@@ -1,3 +1,4 @@
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -279,3 +280,38 @@ def test_app_computes_neighbourhood_features_from_the_whole_snapshot():
     row = seen["features"].set_index("station_id").loc["A"]
     assert row["nearby_full"] == 1          # FULL is ~15 m away; it is not scored but still counts as a neighbour
     assert 0 < row["nearby_fullness"] < 1
+
+
+def test_arrival_horizon_selects_matching_model_and_returns_open_dock_percentage():
+    artifacts = {}
+    for horizon, risk in ((12, 0.10), (24, 0.60), (36, 0.90)):
+        class HorizonArtifact(FakeArtifact):
+            def __init__(self, horizon=horizon, risk=risk):
+                super().__init__()
+                self.horizon_minutes = horizon
+                self.risk = risk
+
+            def predict_proba(self, features):
+                p = np.full(len(features), self.risk)
+                return np.column_stack([1 - p, p])
+
+        artifacts[horizon] = HorizonArtifact()
+
+    client = make_client([feeds(DOWNTOWN)] * 3)
+    # create a new app with a mapping of horizon-specific artifacts
+    app = create_app(fetch=lambda: feeds(DOWNTOWN), clock=lambda: NOW, artifact=artifacts)
+    app.config["TESTING"] = True
+    client = app.test_client()
+
+    expected = {12: 90, 24: 40, 36: 10}
+    for horizon, percent in expected.items():
+        body = client.get(f"/api/stations/A/prediction?horizon={horizon}").get_json()
+        assert body["horizon_minutes"] == horizon
+        assert body["forecast"]["availability_percent"] == percent
+        assert body["forecast"]["availability_probability"] == pytest.approx(percent / 100)
+
+
+def test_invalid_arrival_horizon_is_rejected():
+    app = create_app(fetch=lambda: feeds(DOWNTOWN), clock=lambda: NOW, artifact=FakeArtifact())
+    app.config["TESTING"] = True
+    assert app.test_client().get("/api/stations/A/prediction?horizon=30").status_code == 400

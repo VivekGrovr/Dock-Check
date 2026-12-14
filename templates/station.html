@@ -8,6 +8,15 @@
   <a class="muted" href="/{{ q }}">&larr; All stations</a>
   <h1>{{ r.name }}</h1>
   <p class="sub">Data as of {{ r.observed_local }}{% if r.mode == "live" %} · refreshes every 12 min{% endif %}</p>
+  <form method="get" class="card">
+    {% if r.mode == "replay" %}<input type="hidden" name="replay" value="1">{% endif %}
+    <label for="horizon">Your estimated arrival time</label>
+    <select id="horizon" name="horizon" onchange="this.form.submit()">
+      <option value="12" {% if r.horizon_minutes == 12 %}selected{% endif %}>About 10 minutes (12-minute forecast)</option>
+      <option value="24" {% if r.horizon_minutes == 24 %}selected{% endif %}>About 25 minutes (24-minute forecast)</option>
+      <option value="36" {% if r.horizon_minutes == 36 %}selected{% endif %}>About 35 minutes (36-minute forecast)</option>
+    </select>
+  </form>
 
   <div class="card">
     <div class="muted">Empty docks right now</div>
@@ -16,9 +25,11 @@
       {% if r.status == "full" %}<span class="pill warn">Full now</span>
       {% elif r.status == "closed" %}<span class="pill warn">Closed for returns</span>
       {% elif r.status == "stale" %}<span class="pill amber">Station not reporting — no forecast</span>
-      {% elif r.forecast.risk == "high" %}<span class="pill warn">High risk of no free docks in ~{{ r.horizon_minutes }} min</span>
-      {% else %}<span class="pill ok">Likely to have a free dock in ~{{ r.horizon_minutes }} min</span>{% endif %}
+      {% elif r.forecast.availability_label == "likely" %}<span class="pill ok">{{ r.forecast.availability_percent }}% chance of at least one open dock</span>
+      {% elif r.forecast.availability_label == "uncertain" %}<span class="pill amber">{{ r.forecast.availability_percent }}% chance — uncertain</span>
+      {% else %}<span class="pill warn">{{ r.forecast.availability_percent }}% chance — unlikely to have an open dock</span>{% endif %}
     </div>
+    {% if r.status == "open" %}<p class="muted">This is a model-estimated probability, not a guarantee. Probabilities are calibrated on a held-out validation period.</p>{% endif %}
     {% if r.warming_up and r.status == "open" %}<p class="muted">Forecast is warming up: the recent trend isn't available yet, so it uses the current count only.</p>{% endif %}
     {% if r.status == "open" and r.forecast.risk == "low" %}<a class="btn" href="{{ r.directions_url }}">Directions to this station</a>{% endif %}
   </div>

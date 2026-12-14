@@ -3,7 +3,7 @@ import pandas as pd
 
 from features import FEATURE_COLUMNS, add_neighbor_features, build_features
 from train import build_boosted_pipeline, build_pipeline, choose_model, choose_threshold
-from predict import predict_risk
+from predict import predict_risk, select_artifact
 
 
 def context_columns(n):
@@ -105,3 +105,30 @@ def test_choose_model_prefers_recall_then_average_precision():
     results["boosted"]["recall"] = 0.80
     assert choose_model(results) == "logistic"
     assert choose_model({"logistic": None, "boosted": None}) is None
+
+
+def test_predict_risk_returns_complementary_open_dock_probability():
+    rng = np.random.default_rng(12)
+    n = 120
+    docks = rng.integers(1, 20, n)
+    rows = pd.DataFrame({
+        "observed_at": pd.Timestamp("2026-10-10", tz="UTC") + pd.to_timedelta(rng.integers(0, 1000, n), unit="min"),
+        "num_docks_available": docks, "num_bikes_available": 20 - docks,
+        "capacity": 20, "dock_trend": rng.normal(0, 2, n), **context_columns(n),
+    })
+    y = (docks <= 3).astype(int)
+    pipeline = build_pipeline().fit(build_features(rows), y)
+    artifact = {"pipeline": pipeline, "threshold": 0.5, "horizon_minutes": 12}
+    result = predict_risk(artifact, rows.iloc[:10])
+    assert np.allclose(result["availability_probability"], 1 - result["probability"])
+    assert result["availability_probability"].between(0, 1).all()
+
+
+def test_select_artifact_uses_requested_horizon_and_rejects_unknown():
+    artifacts = {12: {"horizon_minutes": 12}, 24: {"horizon_minutes": 24}, 36: {"horizon_minutes": 36}}
+    assert select_artifact(artifacts, 12)["horizon_minutes"] == 12
+    assert select_artifact(artifacts, 24)["horizon_minutes"] == 24
+    assert select_artifact(artifacts, 36)["horizon_minutes"] == 36
+    import pytest
+    with pytest.raises(ValueError):
+        select_artifact(artifacts, 30)

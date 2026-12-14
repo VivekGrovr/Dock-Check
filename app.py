@@ -9,7 +9,7 @@ from flask import Flask, abort, jsonify, render_template, request
 
 from features import add_neighbor_features
 from gbfs import fetch_feeds, parse_feeds
-from predict import load_artifact, predict_risk
+from predict import SUPPORTED_HORIZONS, load_artifacts, predict_risk, select_artifact
 
 MAX_FEED_AGE = pd.Timedelta(minutes=5)
 MAX_STATION_AGE = pd.Timedelta(minutes=30)
@@ -91,12 +91,16 @@ def score_stations(frame, observed_at, artifact):
     full = frame["num_docks_available"] <= 0
     frame["status"] = np.select([closed, stale, full], ["closed", "stale", "full"], "open")
     frame["risk"] = None
+    frame["availability_probability"] = np.nan
+    frame["availability_percent"] = np.nan
 
     is_open = frame["status"] == "open"
     if is_open.any():
         rows = frame[is_open]
         result = predict_risk(artifact, rows)
         frame.loc[is_open, "risk"] = np.where(result["alert"].to_numpy(), "high", "low")
+        frame.loc[is_open, "availability_probability"] = result["availability_probability"].to_numpy()
+        frame.loc[is_open, "availability_percent"] = (100 * result["availability_probability"]).round().to_numpy()
     return frame
 
 
@@ -144,7 +148,24 @@ def station_report(scored, station_id, observed_at, warming_up, mode, artifact):
     )
     forecast = None
     if row["status"] == "open":
-        forecast = {"risk": row["risk"], "source": "rule" if artifact["threshold"] is None else "model"}
+        availability = float(row["availability_probability"])
+        if availability >= 0.80:
+            availability_label = "likely"
+        elif availability >= 0.50:
+            availability_label = "uncertain"
+        else:
+            availability_label = "unlikely"
+        forecast = {
+            "risk": row["risk"], "source": "rule" if artifact["threshold"] is None else "model",
+            "availability_probability": availability,
+            "availability_percent": round(availability * 100),
+            "availability_label": availability_label,
+            "probability_calibrated": bool(
+              artifact.get("probability_calibrated", False)
+              if isinstance(artifact, dict)
+              else getattr(artifact, "probability_calibrated", False)
+              ),
+        }
     return {
         "station_id": station_id, "name": row["name"], "mode": mode,
         "observed_at": observed_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -160,15 +181,25 @@ def station_report(scored, station_id, observed_at, warming_up, mode, artifact):
 
 def create_app(fetch=fetch_feeds, clock=utc_now, artifact=None):
     app = Flask(__name__)
-    artifact = artifact if artifact is not None else load_artifact()
+    artifacts = artifact if artifact is not None else load_artifacts()
     live = LiveData(fetch)
 
+    def selected_model():
+        raw = request.args.get("horizon", "24")
+        try:
+            horizon = int(raw)
+            model = select_artifact(artifacts, horizon)
+        except (ValueError, TypeError):
+            abort(400, description="horizon must be 12, 24 or 36 minutes")
+        return model
+
     def snapshot():
+        model = selected_model()
         if request.args.get("replay") == "1":
             frame, observed_at, warming_up = load_replay()
-            return score_stations(frame, observed_at, artifact), observed_at, warming_up, "replay"
+            return score_stations(frame, observed_at, model), observed_at, warming_up, "replay", model
         frame, observed_at, warming_up = live.current(clock())
-        return score_stations(frame, observed_at, artifact), observed_at, warming_up, "live"
+        return score_stations(frame, observed_at, model), observed_at, warming_up, "live", model
 
     @app.errorhandler(DataUnavailable)
     def unavailable(error):
@@ -178,19 +209,21 @@ def create_app(fetch=fetch_feeds, clock=utc_now, artifact=None):
 
     @app.get("/health")
     def health():
-        return jsonify({"status": "ok", "model_loaded": True, "horizon_minutes": int(artifact["horizon_minutes"])})
+        if isinstance(artifacts, dict) and all(isinstance(key, int) for key in artifacts):
+            return jsonify({"status": "ok", "model_loaded": True, "supported_horizons": list(SUPPORTED_HORIZONS)})
+        return jsonify({"status": "ok", "model_loaded": True, "horizon_minutes": int(artifacts["horizon_minutes"])})
 
     @app.get("/api/stations/<station_id>/prediction")
     def prediction(station_id):
-        scored, observed_at, warming_up, mode = snapshot()
-        report = station_report(scored, station_id, observed_at, warming_up, mode, artifact)
+        scored, observed_at, warming_up, mode, model = snapshot()
+        report = station_report(scored, station_id, observed_at, warming_up, mode, model)
         if report is None:
             return jsonify({"error": f"Unknown station {station_id}"}), 404
         return jsonify(report)
 
     @app.get("/api/stations")
     def station_list():
-        scored, observed_at, _, mode = snapshot()
+        scored, observed_at, _, mode, model = snapshot()
         capacity = scored["capacity"].where(scored["capacity"] > 0)
         # Share of docks already taken by bikes: 0 = plenty of room, 1 = full.
         fullness = ((capacity - scored["num_docks_available"]) / capacity).clip(0, 1)
@@ -200,24 +233,27 @@ def create_app(fetch=fetch_feeds, clock=utc_now, artifact=None):
                 "empty_docks": int(row.num_docks_available), "capacity": int(row.capacity),
                 "fullness": None if pd.isna(full) else float(full),
                 "status": row.status, "risk": row.risk,
+                "availability_probability": None if pd.isna(row.availability_probability) else float(row.availability_probability),
+                "availability_percent": None if pd.isna(row.availability_percent) else int(row.availability_percent),
             }
             for row, full in zip(scored.itertuples(index=False), fullness)
         ]
         return jsonify({
             "mode": mode, "observed_at": observed_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "observed_local": observed_at.tz_convert("America/Toronto").strftime("%b %-d, %-I:%M %p"),
-            "horizon_minutes": int(artifact["horizon_minutes"]), "stations": stations,
+            "horizon_minutes": int(model["horizon_minutes"]), "stations": stations,
         })
 
     @app.get("/")
     @app.get("/map")
     def home():
-        return render_template("home.html", replay=request.args.get("replay") == "1", refresh_seconds=REFRESH_SECONDS)
+        return render_template("home.html", replay=request.args.get("replay") == "1",
+                               refresh_seconds=REFRESH_SECONDS, horizons=SUPPORTED_HORIZONS)
 
     @app.get("/station/<station_id>")
     def station_page(station_id):
-        scored, observed_at, warming_up, mode = snapshot()
-        report = station_report(scored, station_id, observed_at, warming_up, mode, artifact)
+        scored, observed_at, warming_up, mode, model = snapshot()
+        report = station_report(scored, station_id, observed_at, warming_up, mode, model)
         if report is None:
             abort(404)
         return render_template("station.html", r=report, refresh_seconds=REFRESH_SECONDS)

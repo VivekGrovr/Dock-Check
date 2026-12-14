@@ -90,3 +90,14 @@ def test_pairs_carry_neighbourhood_features():
     ])
     pairs = build_pairs(df)
     assert {"nearby_fullness", "nearby_full", "lat", "lon"} <= set(pairs.columns)
+
+
+def test_build_pairs_supports_each_requested_horizon():
+    df = make_rows([
+        ("A", 0, 5, 15, True, True), ("A", 12, 0, 20, True, True),
+        ("B", 0, 5, 15, True, True), ("B", 24, 0, 20, True, True),
+        ("C", 0, 5, 15, True, True), ("C", 36, 0, 20, True, True),
+    ])
+    assert label_for(build_pairs(df, horizon_minutes=12), "A", 0) == 1
+    assert label_for(build_pairs(df, horizon_minutes=24), "B", 0) == 1
+    assert label_for(build_pairs(df, horizon_minutes=36), "C", 0) == 1
