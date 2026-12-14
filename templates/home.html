@@ -141,7 +141,9 @@
 
 <script>
 const REPLAY = {{ 'true' if replay else 'false' }};
-const QUERY = REPLAY ? '?replay=1' : '';
+const requestedHorizon = Number(new URLSearchParams(location.search).get('horizon'));
+let selectedHorizon = [12, 24, 36].includes(requestedHorizon) ? requestedHorizon : 24;
+const queryString = () => REPLAY ? '?replay=1' : '?horizon=' + selectedHorizon;
 const REFRESH_MS = {{ refresh_seconds }} * 1000;
 const HOME = { center: [43.6532, -79.3832], zoom: 13 };
 const DOT_ZOOM = 14;
@@ -188,7 +190,7 @@ map.on('zoomend', syncDots);
 
 async function loadStations() {
   try {
-    const res = await fetch('/api/stations' + QUERY);
+    const res = await fetch('/api/stations' + queryString());
     if (!res.ok) throw new Error(res.status);
     const data = await res.json();
     stations = data.stations;
@@ -283,8 +285,11 @@ function optionsTable(title, options, risky) {
 function render(r) {
   $('sel-name').textContent = r.name;
   const [label, tone] = r.status !== 'open' ? STATUS[r.status]
-    : r.forecast.risk === 'high' ? [`High risk: may fill in ~${r.horizon_minutes} min`, 'warn']
-    : [`Likely to have a dock in ~${r.horizon_minutes} min`, 'ok'];
+    : REPLAY ? (r.forecast.risk === 'high' ? ['High risk of filling', 'warn'] : ['Likely to have a dock', 'ok'])
+    : r.forecast.risk === 'high' ? [r.forecast.availability_display + ' chance of a free dock · Plan a backup', 'amber']
+    : r.forecast.availability_label === 'likely' ? [`${r.forecast.availability_display} chance of a free dock`, 'ok']
+    : r.forecast.availability_label === 'uncertain' ? [`${r.forecast.availability_display} chance · uncertain`, 'amber']
+    : [`${r.forecast.availability_display} chance · unlikely`, 'warn'];
   $('sel-badge').textContent = label;
   $('sel-badge').className = 'pill ' + tone;
 
@@ -292,7 +297,7 @@ function render(r) {
     : r.dock_trend === 0 ? 'No change' : `${r.dock_trend > 0 ? '+' : '−'}${Math.abs(r.dock_trend)} docks since last update`;
   $('sel-table').replaceChildren(
     tableRow('Empty docks now', `${r.empty_docks} of ${r.capacity}`),
-    tableRow(`In ~${r.horizon_minutes} min`, r.status !== 'open' ? '—' : r.forecast.risk === 'high' ? 'High risk of no free dock' : 'Likely a free dock'),
+    tableRow('Forecast', REPLAY ? 'Original 24-min model' : r.horizon_minutes + '-minute model'),
     tableRow('Recent change', r.status === 'open' ? trend : '—'),
     tableRow('Data as of', r.observed_local + (r.mode === 'replay' ? ' (replay)' : '')),
   );
@@ -355,7 +360,7 @@ async function select(id, autoLocate = true) {
   search.value = '';
   let r;
   try {
-    const res = await fetch(`/api/stations/${encodeURIComponent(id)}/prediction${QUERY}`);
+    const res = await fetch(`/api/stations/${encodeURIComponent(id)}/prediction${queryString()}`);
     if (!res.ok) throw new Error(String(res.status));
     r = await res.json();
   } catch (error) {
@@ -372,6 +377,8 @@ async function select(id, autoLocate = true) {
   const options = render(r);
   if (!REPLAY) ride.show(r, autoLocate);
   const params = new URLSearchParams(location.search); params.set('station', id);
+  if (REPLAY) params.delete('horizon');
+  else params.set('horizon', String(selectedHorizon));
   history.replaceState(null, '', '?' + params);
   if (REPLAY && id === '7002' && replayPlayer.start(r, options)) return;
   await panelSettled();
@@ -391,7 +398,9 @@ function deselect() {
   $('detail-view').hidden = true;
   $('search-view').hidden = false;
   const params = new URLSearchParams(location.search); params.delete('station');
-  history.replaceState(null, '', params.toString() ? '?' + params : location.pathname);
+  if (REPLAY) params.delete('horizon');
+  else params.set('horizon', String(selectedHorizon));
+  history.replaceState(null, '', '?' + params);
   map.flyTo(HOME.center, HOME.zoom, { duration: 0.8 });
   search.focus();
 }
@@ -401,6 +410,13 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && selectedId
 </script>
 {% if replay %}{% include "_replay.html" %}{% else %}{% include "_ride_script.html" %}{% endif %}
 <script>
+if (!REPLAY) {
+  $('arrival-horizon').onchange = async event => {
+    selectedHorizon = Number(event.target.value);
+    if (selectedId) select(selectedId, false);
+    await loadStations();
+  };
+}
 loadStations().then(() => {
   const wanted = new URLSearchParams(location.search).get('station');
   if (stations.length && (wanted || REPLAY)) select(wanted || '7002');

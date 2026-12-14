@@ -159,14 +159,14 @@ const replayPlayer = (() => {
     const labels = ['Before the forecast', risk, count ? 'Docks available' : 'Full now',
                     count ? 'Docks available at arrival' : 'Full at arrival'];
     const comparison = otherName + (phase === 3 ? ' had ' : ' has ') + (record.counts[other] || 'no') + ' free docks';
-    const details = ['At ' + records[1].time, highRisk ? 'High risk of no free dock' : 'Likely a free dock',
+    const details = ['At ' + records[1].time, 'Original 24-min model',
                      comparison, comparison];
     $('sel-name').textContent = station.name;
     $('sel-badge').textContent = labels[phase];
     $('sel-badge').className = 'pill ' + (!phase ? 'grey' : (phase === 1 ? highRisk : !count) ? 'warn' : 'ok');
     $('sel-table').replaceChildren(
       tableRow('Empty docks now', count + ' of ' + station.capacity),
-      tableRow(['Forecast','In ~24 min','Station update','Recorded outcome'][phase], details[phase]),
+      tableRow(['Forecast','Forecast source','Station update','Recorded outcome'][phase], details[phase]),
       tableRow('Since last update', change),
       tableRow('Data as of', 'Oct 27, ' + record.time + ' (replay)'));
     const showingOrigin = chosen === origin;

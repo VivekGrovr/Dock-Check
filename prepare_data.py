@@ -8,6 +8,7 @@ import pandas as pd
 from features import add_neighbor_features
 
 HORIZON_MINUTES = 24
+HORIZONS_MINUTES = (12, 24, 36)
 WINDOW_MINUTES = 3
 TREND_MIN_MINUTES = 6
 TREND_MAX_MINUTES = 18
@@ -55,7 +56,7 @@ def assign_split(timestamp):
     return "test"
 
 
-def build_pairs(df):
+def build_pairs(df, horizon_minutes=HORIZON_MINUTES):
     df = add_dock_trend(clean_snapshots(df))
     # Neighbourhood features use every station in the snapshot, including full and closed ones.
     df = add_neighbor_features(df, "committed_at_utc")
@@ -67,7 +68,7 @@ def build_pairs(df):
         & (df["num_docks_available"] > 0)
         & (df["num_bikes_available"] >= 0)
     ].copy()
-    start["target_time"] = start["committed_at_utc"] + pd.Timedelta(minutes=HORIZON_MINUTES)
+    start["target_time"] = start["committed_at_utc"] + pd.Timedelta(minutes=horizon_minutes)
 
     future = df[["station_id", "committed_at_utc", "num_docks_available", "capacity",
                  "is_installed", "is_returning"]].rename(columns={
@@ -109,12 +110,15 @@ def main():
     raw = load_snapshots()
     print("raw rows:", len(raw), "| stations:", raw["station_id"].nunique(),
           "| snapshots:", raw["committed_at_utc"].nunique())
-    pairs = build_pairs(raw)
-    pairs.to_parquet(PAIRS_PATH)
-    summary = pairs.groupby("split")["label"].agg(rows="size", positives="sum", rate="mean")
-    print(summary)
-    print("total pairs:", len(pairs), "| positives:", int(pairs["label"].sum()),
-          f"| rate: {pairs['label'].mean():.4f}")
+    for horizon in HORIZONS_MINUTES:
+        pairs = build_pairs(raw, horizon_minutes=horizon)
+        path = PAIRS_PATH.with_name(f"pairs_{horizon}.parquet")
+        pairs.to_parquet(path)
+        summary = pairs.groupby("split")["label"].agg(rows="size", positives="sum", rate="mean")
+        print(f"\\n{horizon}-minute horizon")
+        print(summary)
+        print("total pairs:", len(pairs), "| positives:", int(pairs["label"].sum()),
+              f"| rate: {pairs['label'].mean():.4f}")
 
 
 if __name__ == "__main__":

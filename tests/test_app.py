@@ -1,6 +1,8 @@
 import json
 import re
 
+
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -81,6 +83,7 @@ def test_open_station_returns_low_risk_forecast():
     assert body["empty_docks"] == 10
     assert body["horizon_minutes"] == 24
     assert body["forecast"]["risk"] == "low"
+    assert body["forecast"]["availability_display"] == "Over 99%"
     assert body["observed_at"] == "2026-12-02T17:00:00Z"
 
 
@@ -332,8 +335,7 @@ def test_nearest_arrival_horizon(ride, age, expected):
     assert service.arrival.target_horizon(ride, age) == expected
 
 
-def test_missing_model_returns_explicit_reference(monkeypatch):
-    monkeypatch.setattr(service.arrival, "load_models", lambda model: {24: model})
+def test_missing_model_returns_explicit_reference():
     client = make_client([feeds(DOWNTOWN)])
     for minutes, target in [(11, 12), (34, 36), (42, None)]:
         response = client.post("/api/stations/A/arrival", json={"minutes": minutes})
@@ -345,15 +347,15 @@ def test_missing_model_returns_explicit_reference(monkeypatch):
         assert report["horizon_minutes"] == 24
 
 
-def test_arrival_uses_selected_model_for_neighbours(monkeypatch):
+def test_arrival_uses_selected_model_for_neighbours():
     short = FakeArtifact()
     short.horizon_minutes = 12
     short.threshold = 0  # All open stations trigger a warning for this test.
     long = FakeArtifact()
     long.horizon_minutes = 36
-    monkeypatch.setattr(service.arrival, "load_models",
-                        lambda model: {12: short, 24: model, 36: long})
-    client = make_client([feeds(DOWNTOWN)])
+    models = {12: short, 24: FakeArtifact(), 36: long}
+    client = create_app(fetch=lambda: feeds(DOWNTOWN), clock=lambda: NOW,
+                        artifact=models).test_client()
     for ride, horizon in [(10, 12), (23, 24), (32, 36)]:
         response = client.post("/api/stations/A/arrival", json={"minutes": ride})
         report = response.get_json()
@@ -430,3 +432,57 @@ def test_ride_planner_is_live_only():
     report = client.post("/api/stations/FULL/arrival", json={"minutes": 24}).get_json()
     assert report["forecast"] is None
     assert report["recommended"]["station_id"] == "A"
+
+def test_arrival_horizon_selects_matching_model_and_returns_open_dock_percentage():
+    artifacts = {}
+    for horizon, risk in ((12, 0.10), (24, 0.60), (36, 0.90)):
+        class HorizonArtifact(FakeArtifact):
+            def __init__(self, horizon=horizon, risk=risk):
+                super().__init__()
+                self.horizon_minutes = horizon
+                self.risk = risk
+
+            def predict_proba(self, features):
+                p = np.full(len(features), self.risk)
+                return np.column_stack([1 - p, p])
+
+        artifacts[horizon] = HorizonArtifact()
+
+    app = create_app(fetch=lambda: feeds(DOWNTOWN), clock=lambda: NOW, artifact=artifacts)
+    app.config["TESTING"] = True
+    client = app.test_client()
+
+    expected = {12: 90, 24: 40, 36: 10}
+    for horizon, percent in expected.items():
+        body = client.get(f"/api/stations/A/prediction?horizon={horizon}").get_json()
+        assert body["horizon_minutes"] == horizon
+        assert body["forecast"]["availability_percent"] == percent
+        assert body["forecast"]["availability_probability"] == pytest.approx(percent / 100)
+
+
+def test_invalid_arrival_horizon_is_rejected():
+    app = create_app(fetch=lambda: feeds(DOWNTOWN), clock=lambda: NOW, artifact=FakeArtifact())
+    app.config["TESTING"] = True
+    assert app.test_client().get("/api/stations/A/prediction?horizon=30").status_code == 400
+
+
+def test_packaged_models_match_live_ride_times_and_original_replay():
+    """Verify the shipped models, including their separate replay behaviour."""
+    client = create_app(fetch=lambda: feeds(DOWNTOWN), clock=lambda: NOW).test_client()
+    assert client.get("/health").get_json()["supported_horizons"] == [12, 24, 36]
+    for minutes, horizon in [(10, 12), (21, 24), (32, 36)]:
+        result = client.post("/api/stations/A/arrival", json={"minutes": minutes}).get_json()
+        direct = client.get(f"/api/stations/A/prediction?horizon={horizon}").get_json()
+        assert result["horizon_minutes"] == horizon
+        assert result["arrival"]["matched"]
+        assert result["forecast"]["probability_calibrated"]
+        assert result["forecast"] == direct["forecast"]
+
+    replay = "/api/stations/7002/prediction?replay=1"
+    original = client.get(replay).get_json()
+    assert original["replay_model"] == "original"
+    assert original["forecast"]["risk"] == "high"
+    assert original["recommended"]["station_id"] == "7419"
+    current = client.get(replay + "&horizon=24").get_json()
+    assert current["forecast"]["availability_percent"] == 91
+    assert current["forecast"]["risk"] == "low"

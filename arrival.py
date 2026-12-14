@@ -4,32 +4,17 @@ import math
 
 import requests
 
-from predict import ARTIFACT_PATH, load_artifact
+from predict import SUPPORTED_HORIZONS
 
-HORIZONS = (12, 24, 36)
 ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
-
-
-def load_models(default):
-    """Load trusted optional artifacts with the same schema as the default."""
-    models = {int(default["horizon_minutes"]): default}
-    for minutes in HORIZONS:
-        path = ARTIFACT_PATH.with_name(f"dock_risk_{minutes}.joblib")
-        if minutes in models or not path.is_file():
-            continue
-        model = load_artifact(path)
-        if model["horizon_minutes"] != minutes:
-            raise ValueError(f"Wrong horizon in {path.name}")
-        models[minutes] = model
-    return models
 
 
 def target_horizon(minutes, feed_age_minutes):
     """Pick the closest forecast to arrival, breaking ties toward later times."""
-    if minutes > max(HORIZONS):
+    if minutes > max(SUPPORTED_HORIZONS):
         return None
     lead = minutes + max(0, feed_age_minutes)
-    return min(HORIZONS, key=lambda h: (abs(h - lead), -h))
+    return min(SUPPORTED_HORIZONS, key=lambda h: (abs(h - lead), -h))
 
 
 def valid_origin(origin):

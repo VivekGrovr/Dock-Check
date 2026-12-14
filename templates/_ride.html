@@ -14,6 +14,7 @@
   #ride #locate-ride { flex:1; padding:6px 8px; }
   #ride input { text-align:center; font-size:16px; padding:4px; width:60px; background:white; border:1px solid #bacfe3; appearance:textfield; }
   #ride input::-webkit-inner-spin-button { appearance:none; }
+  #arrival-horizon { font:inherit; font-weight:600; color:var(--brand); border:none; border-radius:6px; background:white; padding:3px; }
   #ride #ride-set { background:#d7e8fc; color:#084b8e; padding:6px 12px; }
   #ride-note, #ride-source, #ride-opt { font-size:.81rem; line-height:1.4; color:#3e556a; }
   #ride-note { margin-top:7px; }
@@ -24,9 +25,10 @@
   #ride .provider { background:white; color:#1f1f1f; font:500 14px Arial,sans-serif; padding:4px 6px; display:inline-block; border-radius:5px; }
   #ride #ride-clear { margin-left:auto; min-height:32px; padding:0 4px; color:var(--brand); background:none; }
   #ride .ride-links { display:flex; align-items:center; gap:8px; }
+  body.planning:not(.google-trip) #panel { max-height:min(77vh, calc(100% - 143px)); }
   body.planning:not(.google-trip) #ride { padding:9px 12px; }
   body.planning:not(.google-trip) #ride-note { margin-top:4px; }
-  body.planning:not(.google-trip) #sel-table tr:nth-child(2) { display:none; }
+  body.planning #forecast-choice, #sel-table tr:nth-child(2) { display:none; }
   body.planning #sel-table td, body.planning #sel-table th { padding:5px; }
   body.planning #ride form { margin-top:6px; }
   body.planning #ride { margin-bottom:8px; }
@@ -62,5 +64,10 @@
     <button id="ride-set" type="submit">Check</button>
   </form>
   <div id="ride-note" role="status"></div>
+  <label class="muted" id="forecast-choice">Forecast
+    <select id="arrival-horizon" aria-label="Forecast horizon">
+      <option value="12">12 min</option><option value="24" selected>24 min</option><option value="36">36 min</option>
+    </select>
+  </label>
 
 </section>

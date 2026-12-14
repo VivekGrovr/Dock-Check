@@ -21,6 +21,7 @@ const ride = (() => {
     current = null;
     document.body.classList.remove('google-trip', 'planning');
     clear.hidden = true;
+    $('ride-link').textContent = 'Google Maps ↗';
     summary.textContent = 'When will you arrive?';
     note.textContent = hint;
     source.replaceChildren();
@@ -29,6 +30,7 @@ const ride = (() => {
 
   function show(report, autoLocate) {
     base = report;
+    $('arrival-horizon').value = String(report.horizon_minutes);
     $('ride-link').href = report.directions_url;
     if (autoLocate && $('ride-auto').checked) start();
   }
@@ -39,6 +41,7 @@ const ride = (() => {
     document.body.classList.toggle('google-trip', method === 'google');
     clear.textContent = method === 'google' ? 'Back to map' : 'Clear';
     clear.hidden = false;
+    $('ride-link').textContent = 'Route ↗';
     current = {report, options:render(report)};
     summary.textContent = a.minutes + ' min · Arrive ' + time.format(new Date(a.eta));
     source.replaceChildren();
@@ -47,7 +50,7 @@ const ride = (() => {
         ' Cycling routes are in beta and may miss bike paths. ',
         el('a', {href:'/ride-info', target:'_blank', rel:'noopener', textContent:'Terms & privacy'}));
     } else {
-      source.textContent = method === 'estimate' ? 'Rough GPS estimate · 15 km/h, 25% extra distance' : 'Entered ride time · Toronto';
+      source.textContent = method === 'estimate' ? 'Rough GPS estimate · 15 km/h + 25% detour' : 'Entered ride time · Toronto';
     }
     const horizon = report.horizon_minutes;
     const at = time.format(new Date(a.forecast_time));
@@ -56,12 +59,12 @@ const ride = (() => {
     } else if (!a.matched) {
       note.textContent = 'The ' + a.target_minutes + '-minute model is unavailable. See the ' + horizon + '-min reference below.';
     } else if (report.status === 'open') {
-      note.textContent = 'Closest forecast · ' + horizon + ' min from the station reading (' + at + ')';
+      note.textContent = 'Closest forecast · ' + horizon + ' min · ' + at;
     } else {
       note.textContent = 'No forecast for this station. Check nearby options below.';
     }
     if (!a.matched && report.forecast) {
-      $('sel-badge').textContent = horizon + '-min reference · ' + (report.forecast.risk === 'high' ? 'High risk' : 'Likely space');
+      $('sel-badge').textContent = horizon + '-min reference · ' + report.forecast.availability_display + ' chance of a dock';
     }
     const title = $('alt').querySelector('.alt-title');
     if (title) title.textContent += ' · ' + horizon + '-min outlook';
