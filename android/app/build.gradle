@@ -12,8 +12,8 @@ android {
         applicationId "ca.gbc.dockcheck"
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName "1.0"
+        versionCode 2
+        versionName "1.1"
         buildConfigField "String", "SERVER_URL", "\"${serverUrl}\""
         // Plain http is only allowed when the server address itself is http (Wi-Fi testing).
         manifestPlaceholders = [usesCleartext: serverUrl.startsWith("http:").toString()]

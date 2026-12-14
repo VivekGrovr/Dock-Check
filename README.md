@@ -150,14 +150,16 @@ The image includes the three live models, the original replay model, and the rep
 
 ## Android app (APK)
 
-`android/` is a thin Android client: a WebView that opens the Dock Check server full screen, asks for location permission, opens Directions in Google Maps, and shows a "can't reach Dock Check" screen when offline. The model still runs on the server. The app needs no Android Studio; the Gradle wrapper downloads what it needs. You need JDK 17+ and the Android SDK (API 34).
+The Android client opens the [public HTTPS service](https://dock-check-6obyxaboxa-pd.a.run.app/). **Live map** opens destination search, **Replay** opens the historical St. George example, and **Refresh** reloads the current view. Choose **Stations near me** to request location access, or type a destination without sharing your location. Directions open outside the app. Both modes need internet access.
+
+Build a debug APK with JDK 17 or 21 and the Android SDK (API 34).
 
 ```bash
-.venv/bin/gunicorn --bind 0.0.0.0:8080 --workers 1 --threads 4 "app:create_app()"   # server reachable on your Wi-Fi
-cd android && ./gradlew assembleDebug                                                 # app/build/outputs/apk/debug/app-debug.apk
+cd android
+./gradlew assembleDebug
 ```
 
-The server address is `dockCheckUrl` in `android/gradle.properties`. The default is a Wi-Fi test address (the phone must be on the same network; "Stations near me" needs HTTPS, so it won't work there). After deploying, set it to the public `https://` URL and rebuild. Plain `http` is then switched off automatically.
+Install `android/app/build/outputs/apk/debug/app-debug.apk` on Android 8 or newer. The app uses `dockCheckUrl` in `android/gradle.properties`. Changes deployed to that Cloud Run URL appear on refresh. Native client or server URL changes require a new APK.
 
 ## Deploy (Google Cloud Run)
 
