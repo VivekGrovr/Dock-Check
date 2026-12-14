@@ -8,11 +8,13 @@
   body.replaying th, body.replaying td { padding:6px; }
   body.replaying .leaflet-bottom { bottom:var(--bar-height); }
   body.replaying .alt-title { margin:10px 2px 3px; }
+  #replay-player button, .replay-option { touch-action:manipulation; }
   .replay-option {
+    width:100%; color:inherit; background:none; border:0; text-align:left; font:inherit; cursor:pointer;
     display:grid; grid-template-columns:1.5fr 1fr auto; gap:6px; align-items:center;
     padding:5px; font-size:14px; min-height:44px; border-bottom:1px solid rgba(22,32,44,.1);
   }
-  .replay-option button { border:0; cursor:pointer; min-height:34px; }
+  .replay-option .dir { min-height:34px; display:grid; place-items:center; }
   .replay-full { background:var(--warn); }
   #replay-player {
     position:fixed; z-index:1002; bottom:0; left:0; width:100%; background:#fbfdff;
@@ -173,13 +175,12 @@ const replayPlayer = (() => {
       ? (phase ? 'Better stations nearby' : 'Nearby stations') : 'Original destination'}));
     options.forEach((s, index) => {
       const distance = showingOrigin ? s.distance_m : station.distance_m;
-      const button = el('button', {type:'button', className:index ? 'dir secondary' : 'dir',
-        textContent:showingOrigin ? 'Go' : 'View'});
-      button.setAttribute('aria-label', button.textContent + ' · ' + s.name);
-      button.onclick = () => choose(s.station_id);
-      $('alt').append(el('div', {className:'replay-option'},
+      const button = el('button', {type:'button', className:'replay-option'},
         el('span', {textContent:(showingOrigin ? (index+1)+'. ' : '') + s.name}),
-        el('span', {textContent:distance + ' m · ' + record.counts[s.station_id] + ' free'}), button));
+        el('span', {textContent:distance + ' m · ' + record.counts[s.station_id] + ' free'}),
+        el('span', {className:index ? 'dir secondary' : 'dir', textContent:showingOrigin ? 'Go' : 'View'}));
+      button.onclick = () => choose(s.station_id);
+      $('alt').append(button);
     });
     $('panel').scrollTop = 0;
     steps.forEach((b, i) => b.setAttribute('aria-current', i === phase ? 'step' : 'false'));
@@ -189,10 +190,13 @@ const replayPlayer = (() => {
     if (announce) popup();
   }
 
+  function waitingForChoice() {
+    return !player.hidden && !playing && elapsed === decision;
+  }
+
   function choose(id) {
     chosen = id;
-    const resume = !playing && elapsed === decision;
-    if (resume) play();
+    if (waitingForChoice()) play();
     else display(true, false);
   }
 
@@ -223,7 +227,8 @@ const replayPlayer = (() => {
     if (!playing) return;
     const before = elapsed;
     // Each real second advances about 204 seconds of archived time.
-    elapsed += Math.min(80, now - lastTick) * .204;
+    // A frame already in progress can predate the tap. Never step back across the pause.
+    elapsed += Math.min(80, Math.max(0, now - lastTick)) * .204;
     lastTick = now;
     if (before < decision && elapsed >= decision) return seek(decision);
     if (elapsed >= end) return seek(end);
@@ -276,7 +281,11 @@ const replayPlayer = (() => {
 
   $('replay-play').onclick = () => playing ? pause() : play();
   $('replay-reset').onclick = reset;
-  steps.forEach((b, i) => b.onclick = () => seek(records[i].seconds));
+  steps.forEach((b, i) => b.onclick = () => {
+    if (waitingForChoice() && i === phase) play();
+    else seek(records[i].seconds);
+  });
+  map.on('click', () => { if (waitingForChoice()) play(); });
   slider.oninput = () => {
     const n = Number(slider.value);
     seek(records.find(r => Math.abs(r.seconds - n) < 25)?.seconds ?? n, true);
