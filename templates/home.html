@@ -121,10 +121,13 @@
       <h2 id="sel-name"></h2>
       <span></span>
     </div>
-    {% if not replay %}{% include "_ride.html" %}{% endif %}
+    {% if replay %}
     <div class="badge-wrap"><span id="sel-badge" class="pill"></span></div>
     <table><tbody id="sel-table"></tbody></table>
     <div id="alt"></div>
+    {% else %}
+    {% include "_ride.html" %}
+    {% endif %}
   </div>
 </section>
 
@@ -134,16 +137,13 @@
   <div class="ends"><span>Room to dock</span><span>Full</span></div>
   <div style="margin-top:6px" id="dot-key" hidden>
     <span class="dot" style="background:#1e7a46;margin-left:0"></span>ok
-    <span class="dot" style="background:#e8740c"></span>risky
+    {% if replay %}<span class="dot" style="background:#e8740c"></span>risky{% endif %}
     <span class="dot" style="background:#c0261b"></span>full
   </div>
 </div>
 
 <script>
 const REPLAY = {{ 'true' if replay else 'false' }};
-const requestedHorizon = Number(new URLSearchParams(location.search).get('horizon'));
-let selectedHorizon = [12, 24, 36].includes(requestedHorizon) ? requestedHorizon : 24;
-const queryString = () => REPLAY ? '?replay=1' : '?horizon=' + selectedHorizon;
 const REFRESH_MS = {{ refresh_seconds }} * 1000;
 const HOME = { center: [43.6532, -79.3832], zoom: 13 };
 const DOT_ZOOM = 14;
@@ -190,10 +190,10 @@ map.on('zoomend', syncDots);
 
 async function loadStations() {
   try {
-    const res = await fetch('/api/stations' + queryString());
+    const res = await fetch(REPLAY ? '/api/stations?replay=1' : '/api/stations?current=1');
     if (!res.ok) throw new Error(res.status);
     const data = await res.json();
-    stations = data.stations;
+    stations = data.stations.map(s => ({...s, observed_at:data.observed_at}));
     $('asof').textContent = `Data as of ${data.observed_local}`;
     heat.setLatLngs(stations.map(s => [s.lat, s.lon, heatWeight(s)]).filter(p => p[2] > 0));
     dots.clearLayers();
@@ -202,6 +202,7 @@ async function loadStations() {
         .bindTooltip(s.name).on('click', () => select(s.station_id)).addTo(dots);
     }
     syncDots();
+    return true;
   } catch (err) {
     $('asof').textContent = '';
     $('asof').append('Live data unavailable. ', el('a', { href: '/?replay=1', textContent: 'See the replay' }));
@@ -272,6 +273,7 @@ function directionsLink(url, text, secondary) {
   return el('a', { href: url, textContent: text, className: 'dir' + (secondary ? ' secondary' : ''), target: '_blank', rel: 'noopener' });
 }
 
+{% if replay %}
 function optionsTable(title, options, risky) {
   const body = el('tbody');
   options.forEach((o, i) => body.append(el('tr', {},
@@ -285,11 +287,7 @@ function optionsTable(title, options, risky) {
 function render(r) {
   $('sel-name').textContent = r.name;
   const [label, tone] = r.status !== 'open' ? STATUS[r.status]
-    : REPLAY ? (r.forecast.risk === 'high' ? ['High risk of filling', 'warn'] : ['Likely to have a dock', 'ok'])
-    : r.forecast.risk === 'high' ? [r.forecast.availability_display + ' chance of a free dock · Plan a backup', 'amber']
-    : r.forecast.availability_label === 'likely' ? [`${r.forecast.availability_display} chance of a free dock`, 'ok']
-    : r.forecast.availability_label === 'uncertain' ? [`${r.forecast.availability_display} chance · uncertain`, 'amber']
-    : [`${r.forecast.availability_display} chance · unlikely`, 'warn'];
+    : r.forecast.risk === 'high' ? ['High risk of filling', 'warn'] : ['Likely to have a dock', 'ok'];
   $('sel-badge').textContent = label;
   $('sel-badge').className = 'pill ' + tone;
 
@@ -297,7 +295,7 @@ function render(r) {
     : r.dock_trend === 0 ? 'No change' : `${r.dock_trend > 0 ? '+' : '−'}${Math.abs(r.dock_trend)} docks since last update`;
   $('sel-table').replaceChildren(
     tableRow('Empty docks now', `${r.empty_docks} of ${r.capacity}`),
-    tableRow('Forecast', REPLAY ? 'Original 24-min model' : r.horizon_minutes + '-minute model'),
+    tableRow('Forecast', 'Original 24-min model'),
     tableRow('Recent change', r.status === 'open' ? trend : '—'),
     tableRow('Data as of', r.observed_local + (r.mode === 'replay' ? ' (replay)' : '')),
   );
@@ -314,6 +312,7 @@ function render(r) {
   return options;
 }
 
+{% endif %}
 function focusMap(r, options) {
   focus.clearLayers();
   const selected = stations.find(x => x.station_id === r.station_id);
@@ -351,18 +350,21 @@ function panelSettled() {
 }
 
 let selection = 0;
-async function select(id, autoLocate = true) {
+async function select(id) {
   const requestId = ++selection;
   if (REPLAY) replayPlayer.close();
   else ride.close();
   selectedId = id;
   showResults([]);
   search.value = '';
-  let r;
+  let r = stations.find(station => station.station_id === id);
   try {
-    const res = await fetch(`/api/stations/${encodeURIComponent(id)}/prediction${queryString()}`);
-    if (!res.ok) throw new Error(String(res.status));
-    r = await res.json();
+    if (REPLAY) {
+      const res = await fetch(`/api/stations/${encodeURIComponent(id)}/prediction?replay=1`);
+      if (!res.ok) throw new Error(String(res.status));
+      r = await res.json();
+    }
+    if (!r) throw new Error('404');
   } catch (error) {
     if (requestId !== selection) return;
     deselect();
@@ -374,11 +376,10 @@ async function select(id, autoLocate = true) {
   syncDots();
   $('search-view').hidden = true;
   $('detail-view').hidden = false;
-  const options = render(r);
-  if (!REPLAY) ride.show(r, autoLocate);
+  const options = REPLAY ? render(r) : [];
+  if (!REPLAY) ride.show(r);
   const params = new URLSearchParams(location.search); params.set('station', id);
-  if (REPLAY) params.delete('horizon');
-  else params.set('horizon', String(selectedHorizon));
+  params.delete('horizon');
   history.replaceState(null, '', '?' + params);
   if (REPLAY && id === '7002' && replayPlayer.start(r, options)) return;
   await panelSettled();
@@ -398,8 +399,7 @@ function deselect() {
   $('detail-view').hidden = true;
   $('search-view').hidden = false;
   const params = new URLSearchParams(location.search); params.delete('station');
-  if (REPLAY) params.delete('horizon');
-  else params.set('horizon', String(selectedHorizon));
+  params.delete('horizon');
   history.replaceState(null, '', '?' + params);
   map.flyTo(HOME.center, HOME.zoom, { duration: 0.8 });
   search.focus();
@@ -410,17 +410,13 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && selectedId
 </script>
 {% if replay %}{% include "_replay.html" %}{% else %}{% include "_ride_script.html" %}{% endif %}
 <script>
-if (!REPLAY) {
-  $('arrival-horizon').onchange = async event => {
-    selectedHorizon = Number(event.target.value);
-    if (selectedId) select(selectedId, false);
-    await loadStations();
-  };
-}
 loadStations().then(() => {
   const wanted = new URLSearchParams(location.search).get('station');
   if (stations.length && (wanted || REPLAY)) select(wanted || '7002');
 });
-if (!REPLAY) setInterval(async () => { await loadStations(); if (selectedId) select(selectedId, false); }, REFRESH_MS);
+if (!REPLAY) setInterval(async () => {
+  const loaded = await loadStations();
+  if (selectedId) ride.refresh(loaded && stations.find(s => s.station_id === selectedId));
+}, REFRESH_MS);
 </script>
 </body></html>

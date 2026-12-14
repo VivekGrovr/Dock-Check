@@ -2,85 +2,107 @@
 const ride = (() => {
   const google = {{ google_routes | tojson }};
   const locate = $('locate-ride'), minutes = $('ride-time'), note = $('ride-note');
-  const summary = $('ride-summary'), source = $('ride-source'), clear = $('ride-clear');
-  const time = new Intl.DateTimeFormat('en-CA', {timeZone:'America/Toronto', hour:'numeric', minute:'2-digit', hour12:true});
-  const hint = google ? 'Shares your start and destination with Google Maps for one bike trip.'
-    : 'GPS gives a rough estimate. For a cycling route, enter the minutes from Google Maps.';
+  const summary = $('ride-summary'), source = $('ride-source'), form = $('ride-form'), edit = $('ride-edit');
+  const time = new Intl.DateTimeFormat('en-US', {timeZone:'America/Toronto', hour:'numeric', minute:'2-digit', hour12:true});
   let base, operation = 0, controller, current;
 
   function cancel() {
     operation++;
     controller?.abort();
-    locate.disabled = false;
+    locate.disabled = $('ride-set').disabled = false;
     locate.textContent = 'Use my location';
   }
 
   function close() {
     cancel();
-    base = null;
-    current = null;
+    base = current = null;
     document.body.classList.remove('google-trip', 'planning');
-    clear.hidden = true;
-    $('ride-link').textContent = 'Google Maps ↗';
-    summary.textContent = 'When will you arrive?';
-    note.textContent = hint;
+    $('ride-result').hidden = edit.hidden = true;
+    form.hidden = false;
+    summary.textContent = 'How long is your ride?';
     source.replaceChildren();
+    note.replaceChildren();
     minutes.value = '';
   }
 
-  function show(report, autoLocate) {
-    base = report;
-    $('arrival-horizon').value = String(report.horizon_minutes);
-    $('ride-link').href = report.directions_url;
+  function updateStation(station) {
+    $('sel-name').textContent = station.name;
+    $('ride-docks').textContent = station.status === 'open'
+      ? station.empty_docks + ' of ' + station.capacity + ' docks free now' : STATUS[station.status][0];
+    $('ride-updated').textContent = 'Updated ' + time.format(new Date(station.observed_at));
+  }
+
+  function show(station, autoLocate = true) {
+    base = station;
+    updateStation(station);
+    note.replaceChildren(google ? 'Location is shared with Google Maps for this trip. ' : 'GPS is approximate. ',
+      el('a', {href:station.directions_url, target:'_blank', rel:'noopener noreferrer', textContent:'Google Maps ↗'}));
     if (autoLocate && $('ride-auto').checked) start();
   }
 
-  function result(report, method) {
+  function showForecast(report) {
+    const chance = $('ride-chance'), next = $('ride-next');
+    next.replaceChildren();
+    $('ride-result').hidden = !report.arrival.matched;
+    if (!report.arrival.matched) return [];
+    const f = report.forecast;
+    chance.hidden = !f;
+    if (f) {
+      $('ride-percent').textContent = f.availability_display;
+      chance.className = f.availability_label === 'unlikely' ? 'unlikely' : f.risk === 'high' ? 'caution' : 'good';
+    }
+    if (f?.risk === 'low') {
+      next.append(directionsLink(report.directions_url, 'Directions to this station'));
+      return [];
+    }
+    const backup = report.recommended || report.fallback_options[0];
+    if (!backup) {
+      next.append(el('p', {className:'muted', textContent:'No nearby station is reporting free docks. Try another destination.'}));
+      return [];
+    }
+    const title = report.recommended ? 'Nearest backup' : 'Nearest option · May also fill up';
+    next.append(el('div', {id:'ride-backup'},
+      el('div', {className:'muted', textContent:title}),
+      el('div', {className:'ride-row'},
+        el('div', {}, el('strong', {textContent:backup.name}),
+          el('small', {textContent:backup.distance_m + ' m away · ' + backup.empty_docks + ' free now'})),
+        directionsLink(backup.directions_url, 'Go'))));
+    return [backup];
+  }
+
+  function result(report, method, previous) {
     const a = report.arrival;
     document.body.classList.add('planning');
     document.body.classList.toggle('google-trip', method === 'google');
-    clear.textContent = method === 'google' ? 'Back to map' : 'Clear';
-    clear.hidden = false;
-    $('ride-link').textContent = 'Route ↗';
-    current = {report, options:render(report)};
-    summary.textContent = a.minutes + ' min · Arrive ' + time.format(new Date(a.eta));
-    source.replaceChildren();
+    edit.hidden = false;
+    form.hidden = true;
+    updateStation(report);
+    const eta = previous?.eta || a.eta;
+    current = {report, method, eta, options:showForecast(report)};
+    summary.textContent = 'Arrive at ' + time.format(new Date(eta));
+    source.replaceChildren(a.minutes + (previous ? ' min left' : ' min ride'));
     if (method === 'google') {
-      source.append(el('span', {className:'provider', textContent:'Google Maps'}),
+      source.append(' · ', el('span', {className:'provider', textContent:'Google Maps'}),
         ' Cycling routes are in beta and may miss bike paths. ',
         el('a', {href:'/ride-info', target:'_blank', rel:'noopener', textContent:'Terms & privacy'}));
-    } else {
-      source.textContent = method === 'estimate' ? 'Rough GPS estimate · 15 km/h + 25% detour' : 'Entered ride time · Toronto';
+    } else if (method === 'estimate') {
+      source.append(' · Rough GPS estimate');
     }
-    const horizon = report.horizon_minutes;
-    const at = time.format(new Date(a.forecast_time));
-    if (a.target_minutes == null) {
-      note.textContent = 'Beyond the 36-minute forecast range. Check again closer to arrival.';
-    } else if (!a.matched) {
-      note.textContent = 'The ' + a.target_minutes + '-minute model is unavailable. See the ' + horizon + '-min reference below.';
-    } else if (report.status === 'open') {
-      note.textContent = 'Closest forecast · ' + horizon + ' min · ' + at;
-    } else {
-      note.textContent = 'No forecast for this station. Check nearby options below.';
-    }
-    if (!a.matched && report.forecast) {
-      $('sel-badge').textContent = horizon + '-min reference · ' + report.forecast.availability_display + ' chance of a dock';
-    }
-    const title = $('alt').querySelector('.alt-title');
-    if (title) title.textContent += ' · ' + horizon + '-min outlook';
+    note.textContent = a.matched ? '' : a.target_minutes == null
+      ? 'It’s too early to predict. Check again closer to arrival.'
+      : 'A forecast for this arrival is unavailable. Please try again later.';
     $('panel').scrollTop = 0;
     if (method !== 'google') focusMap(report, current.options);
   }
 
-  async function start(manual) {
+  async function start(manual, previous) {
     if (!base) return;
     cancel();
     const id = base.station_id, token = operation;
-    const station = stations.find(s => s.station_id === id);
-    locate.disabled = true;
+    locate.disabled = $('ride-set').disabled = true;
     locate.textContent = manual ? 'Checking…' : 'Locating…';
     note.textContent = manual ? 'Checking the forecast…' : 'Finding your current location…';
-    let method = 'manual', body = {minutes:manual};
+    let method = previous?.method || 'manual', body = {minutes:manual};
     try {
       if (!manual) {
         if (!navigator.geolocation || !isSecureContext) throw Error('Location needs HTTPS. Enter ride minutes instead.');
@@ -94,13 +116,13 @@ const ride = (() => {
           body = {origin:{lat, lon}};
           method = 'google';
         } else {
-          const metres = L.latLng(lat,lon).distanceTo([station.lat,station.lon]);
+          const metres = L.latLng(lat,lon).distanceTo([base.lat,base.lon]);
           body = {minutes:Math.max(1, Math.ceil(metres * 1.25 / 250))};
           if (body.minutes > 240) throw Error('Too far for a Toronto bike trip. Enter ride minutes instead.');
           method = 'estimate';
         }
       }
-      note.textContent = method === 'google' ? 'Checking cycling time with Google Maps…' : 'Checking the forecast…';
+      note.textContent = method === 'google' && !previous ? 'Checking cycling time with Google Maps…' : 'Checking the forecast…';
       controller = new AbortController();
       const response = await fetch('/api/stations/' + encodeURIComponent(id) + '/arrival', {
         method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body), signal:controller.signal
@@ -108,14 +130,12 @@ const ride = (() => {
       const report = await response.json();
       if (token !== operation) return;
       if (!response.ok) throw Error(report.error || 'Could not check your trip.');
-      result(report, method);
+      base = {...base, ...report};
+      result(report, method, previous);
       minutes.value = '';
     } catch (error) {
       if (token !== operation) return;
-      const original = base;
-      close();
-      show(original, false);
-      focusMap(original, render(original));
+      reset();
       note.textContent = error instanceof TypeError || error instanceof SyntaxError
         ? 'Could not check ride time. Retry or enter minutes.' : error.message;
     } finally {
@@ -123,20 +143,41 @@ const ride = (() => {
     }
   }
 
-  locate.onclick = () => start();
-  $('ride-form').onsubmit = e => { e.preventDefault(); minutes.blur(); start(minutes.valueAsNumber); };
-  clear.onclick = () => {
-    const original = base;
+  function reset() {
+    const station = base;
     close();
-    show(original, false);
-    focusMap(original, render(original));
-  };
+    show(station, false);
+    focusMap(station, []);
+  }
+
+  function refresh(station) {
+    if (!base || locate.disabled) return;
+    if (!station) {
+      reset();
+      $('ride-docks').textContent = 'Live data unavailable';
+      $('ride-updated').textContent = '';
+      note.textContent = 'Could not refresh this station. Please check again.';
+      return;
+    }
+    base = station;
+    updateStation(station);
+    if (!current) return;
+    const remaining = Math.ceil((Date.parse(current.eta) - Date.now()) / 60000);
+    if (remaining > 0) return start(remaining, current);
+    reset();
+    note.textContent = 'Your planned arrival time has passed. Check a new ride time.';
+  }
+
+  edit.onclick = reset;
+  locate.onclick = () => start();
+  form.onsubmit = e => { e.preventDefault(); minutes.blur(); start(minutes.valueAsNumber); };
+
   function fitAfterTransition(report, options) {
     if (document.body.classList.contains('google-trip')) return;
     if (current) focusMap(current.report, current.options);
     else focusMap(report, options);
   }
 
-  return {show, close, fitAfterTransition};
+  return {show, close, refresh, fitAfterTransition};
 })();
 </script>

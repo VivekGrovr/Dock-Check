@@ -486,3 +486,25 @@ def test_packaged_models_match_live_ride_times_and_original_replay():
     current = client.get(replay + "&horizon=24").get_json()
     assert current["forecast"]["availability_percent"] == 91
     assert current["forecast"]["risk"] == "low"
+
+
+def test_live_map_waits_for_ride_time_and_scores_only_one_model(monkeypatch):
+    calls = []
+    predict = service.predict_risk
+
+    def record(model, frame):
+        calls.append(model["horizon_minutes"])
+        return predict(model, frame)
+
+    monkeypatch.setattr(service, "predict_risk", record)
+    client = create_app(fetch=lambda: feeds(DOWNTOWN), clock=lambda: NOW).test_client()
+    stations = client.get("/api/stations?current=1").get_json()["stations"]
+    assert calls == []
+    assert all(s["risk"] is None for s in stations)
+    assert stations[0]["directions_url"].startswith("https://www.google.com/maps/dir/")
+    for ride, expected in [(9, 12), (22, 24), (32, 36)]:
+        calls.clear()
+        report = client.post("/api/stations/A/arrival", json={"minutes": ride}).get_json()
+        assert calls == [expected]
+        assert report["arrival"]["matched"]
+        assert "outlooks" not in report

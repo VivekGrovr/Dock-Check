@@ -7,20 +7,9 @@
   {% if r.mode == "replay" %}<div class="banner"><strong>Historical replay</strong> — {{ r.observed_local }}, October 2026 archive. Not live data.</div>{% endif %}
   <a class="muted" href="/{{ q }}">&larr; All stations</a>
   <h1>{{ r.name }}</h1>
-  <p class="sub">Data as of {{ r.observed_local }}{% if r.mode == "live" %} · refreshes every 12 min{% endif %}</p>
-  {% if original %}<p class="muted">Original 24-minute model · historical case study</p>{% else %}
-  <form method="get" class="card">
-    {% if r.mode == "replay" %}<input type="hidden" name="replay" value="1">{% endif %}
-    <label for="horizon">Your estimated arrival time</label>
-    <select id="horizon" name="horizon" onchange="this.form.submit()">
-      <option value="12" {% if r.horizon_minutes == 12 %}selected{% endif %}>About 10 minutes (12-minute forecast)</option>
-      <option value="24" {% if r.horizon_minutes == 24 %}selected{% endif %}>About 25 minutes (24-minute forecast)</option>
-      <option value="36" {% if r.horizon_minutes == 36 %}selected{% endif %}>About 35 minutes (36-minute forecast)</option>
-    </select>
-  </form>
-  {% endif %}
-
-  {% if r.mode == "live" %}<p><a href="/?station={{ r.station_id | urlencode }}&amp;horizon={{ r.horizon_minutes }}">Check cycling time and arrival forecast →</a></p>{% endif %}
+  <p class="sub">Data as of {{ r.observed_local }}{% if r.mode == "live" %} · updates automatically{% endif %}</p>
+  {% if original %}<p class="muted">Original 24-minute model · historical case study</p>{% endif %}
+  {% if r.mode == "live" %}<p><a href="/?station={{ r.station_id | urlencode }}">Check availability at arrival →</a></p>{% endif %}
   <div class="card">
     <div class="muted">Empty docks right now</div>
     <div class="big">{{ r.empty_docks }}<span class="muted" style="font-size:1rem"> / {{ r.capacity }}</span></div>

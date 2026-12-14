@@ -3,8 +3,8 @@
 A phone-first web app for Bike Share Toronto riders returning a bike. Pick a station and see:
 
 - How many empty docks it has right now.
-- The estimated chance of having at least one usable dock at the rider's expected arrival time (12, 24 or 36 minutes).
-- A nearby return station with a **Directions** link when the destination is full, closed, stale, or forecast to fill. The app prioritizes low-risk stations within 1 km.
+- The estimated chance of having at least one usable dock when the rider arrives.
+- A nearby return station with a **Go** link when the destination is full, closed, stale, or forecast to fill. The app prioritizes low-risk stations within 1 km.
 
 Course: Full Stack Data Science Systems (CRN-18165). Pipeline: notebook → scripts → Flask API → Docker → cloud.
 
@@ -116,16 +116,16 @@ Open http://127.0.0.1:8080 in your browser.
 ```
 ## Cycling time and model selection
 
-Choose a station and tap **Use my location**, or enable automatic ride time in the search panel before selecting a station. The phone needs HTTPS or localhost for location. You can also enter minutes from Google Maps, or choose a fixed 12-, 24- or 36-minute forecast.
+Choose a station and tap **Use my location**, or enable automatic ride time in the search panel before selecting a station. The phone needs HTTPS or localhost for location. You can also enter ride minutes from Google Maps and tap **Check**. Tap **Change** to check a different ride time.
 
 When the server has a `GOOGLE_ROUTES_API_KEY` secret with [Google Routes API](https://developers.google.com/maps/documentation/routes/compute_route_directions) access, it requests the bicycle duration once per ride check. Set provider quotas and restrict the key to Routes API before enabling it publicly. Keep the key in a server environment variable or Cloud Run secret. The app never puts the key in the page. Without the key, the browser estimates travel time from straight-line distance plus 25% at 15 km/h and sends only minutes. This approximation ignores streets, hills and closures. The Google Maps directions link remains available.
 
-The app adds the age of the feed to ride minutes, then chooses the nearest trained horizon. Ties at 18 and 30 minutes go to the later forecast. The panel shows both estimated arrival and the forecast time in Toronto. A ride over 36 minutes gets a reminder to check later and a labelled reference only. Nearby alternatives use the same forecast time and are ordered by distance from the destination.
+The app adds the age of the feed to ride minutes, then chooses the nearest trained horizon. Ties at 18 and 30 minutes go to the later forecast. The rider sees the Toronto arrival time and a single estimate of dock availability. For a ride over 36 minutes, the panel asks the rider to check again closer to arrival. When needed, the app shows the nearest lower-risk backup for the same forecast time. If only higher-risk stations are nearby, it labels the closest one accordingly. Automatic updates use the remaining ride time without requesting the rider’s location again.
 
 ## Application and API
 
-- `/` full-screen heat map of how packed stations are, with a glass search box; pick a station to see its data table and a pin with nearby alternatives (`/?station=<id>` links straight to one) · `/station/<id>` plain result page · add `?replay=1` for the labelled historical replay (Oct 27, 2:13 p.m. Toronto time)
-- `GET /api/stations` returns every station's free docks, fullness (share of docks taken) and 24-minute risk, used by the map
+- `/` full-screen heat map of how packed stations are, with a glass search box; pick a station to see current availability and check your ride time (`/?station=<id>` links straight to one) · `/station/<id>` plain result page · add `?replay=1` for the labelled historical replay (Oct 27, 2:13 p.m. Toronto time)
+- `GET /api/stations` returns every station's free docks, fullness (share of docks taken) and default 24-minute risk. The live map uses `GET /api/stations?current=1` for current conditions without running a forecast.
 - `GET /api/stations/<id>/prediction` → JSON (404 unknown station, 503 when fresh live data is unavailable)
 - `GET /health` reports the default and supported forecast horizons.
 - `POST /api/stations/<id>/arrival` accepts either `{"minutes":21}` or `{"origin":{"lat":43.65,"lon":-79.38}}`. Its response includes the arrival time, forecast time, horizon and dock availability estimate.

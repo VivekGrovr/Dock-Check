@@ -88,8 +88,6 @@ def load_replay(path=REPLAY_PATH):
 
 
 def score_stations(frame, observed_at, artifact):
-    # Neighbourhood features come from the whole snapshot, exactly as in training.
-    frame = add_neighbor_features(frame.assign(observed_at=observed_at), "observed_at")
     closed = ~(frame["is_installed"] & frame["is_returning"]) | (frame["capacity"] <= 0)
     stale = frame["last_reported"].isna() | ((observed_at - frame["last_reported"]) > MAX_STATION_AGE)
     full = frame["num_docks_available"] <= 0
@@ -98,6 +96,11 @@ def score_stations(frame, observed_at, artifact):
     frame["availability_probability"] = np.nan
     frame["availability_percent"] = np.nan
 
+    if artifact is None:
+        return frame
+
+    # Neighbourhood features come from the whole snapshot, exactly as in training.
+    frame = add_neighbor_features(frame.assign(observed_at=observed_at), "observed_at")
     is_open = frame["status"] == "open"
     if is_open.any():
         rows = frame[is_open]
@@ -289,7 +292,12 @@ def create_app(fetch=fetch_feeds, clock=utc_now, artifact=None):
 
     @app.get("/api/stations")
     def station_list():
-        scored, observed_at, _, mode, model = snapshot()
+        if request.args.get("current") == "1" and request.args.get("replay") != "1":
+            frame, observed_at, _ = live.current(clock())
+            mode, model = "live", None
+            scored = score_stations(frame, observed_at, model)
+        else:
+            scored, observed_at, _, mode, model = snapshot()
         capacity = scored["capacity"].where(scored["capacity"] > 0)
         # Share of docks already taken by bikes: 0 = plenty of room, 1 = full.
         fullness = ((capacity - scored["num_docks_available"]) / capacity).clip(0, 1)
@@ -299,6 +307,7 @@ def create_app(fetch=fetch_feeds, clock=utc_now, artifact=None):
                 "empty_docks": int(row.num_docks_available), "capacity": int(row.capacity),
                 "fullness": None if pd.isna(full) else float(full),
                 "status": row.status, "risk": row.risk,
+                "directions_url": directions_url(row.lat, row.lon),
                 "availability_probability": None if pd.isna(row.availability_probability) else float(row.availability_probability),
                 "availability_percent": None if pd.isna(row.availability_percent) else int(row.availability_percent),
             }
@@ -307,7 +316,8 @@ def create_app(fetch=fetch_feeds, clock=utc_now, artifact=None):
         return jsonify({
             "mode": mode, "observed_at": observed_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "observed_local": observed_at.tz_convert("America/Toronto").strftime("%b %-d, %-I:%M %p"),
-            "horizon_minutes": int(model["horizon_minutes"]), "stations": stations,
+            "horizon_minutes": int(model["horizon_minutes"]) if model is not None else None,
+            "stations": stations,
         })
 
     @app.get("/")
