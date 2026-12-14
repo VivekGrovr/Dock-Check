@@ -1,0 +1,37 @@
+name: Dock Check iPhone
+on:
+  pull_request:
+    branches: [main]
+    paths: ['ios/**', '.github/workflows/iphone.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check live and replay navigation
+        run: |
+          swiftc ios/DockCheck/DockLinks.swift ios/Tests/main.swift -o "$RUNNER_TEMP/links"
+          "$RUNNER_TEMP/links"
+      - name: Build and launch on iPhone Simulator
+        run: |
+          set -euo pipefail
+          device=$(xcrun simctl list devices available -j | jq -er '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          xcrun simctl bootstatus "$device" -b
+          xcodebuild -quiet -project ios/DockCheck.xcodeproj -scheme DockCheck \
+            -configuration Debug -destination "platform=iOS Simulator,id=$device" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" build
+          app="$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/DockCheck.app"
+          plutil -extract NSLocationWhenInUseUsageDescription raw "$app/Info.plist"
+          xcrun simctl install "$device" "$app"
+          launch=$(xcrun simctl launch "$device" ca.gbc.dockcheck)
+          echo "$launch"
+          pid=${launch##* }
+          [[ "$pid" =~ ^[0-9]+$ ]]
+          sleep 6
+          kill -0 "$pid"
