@@ -32,6 +32,7 @@
 
   h1 { font-size:1.35rem; margin:0 0 4px; letter-spacing:-.01em; }
   .sub { color:var(--muted); font-size:.92rem; margin:0 0 14px; }
+  .walkthrough { display:inline-block; margin-top:10px; color:var(--brand); font-size:.9rem; font-weight:600; padding:6px 0; }
   .search-wrap { position:relative; }
   #search {
     width:100%; padding:14px 16px 14px 44px; font-size:1.05rem; border-radius:16px;
@@ -105,6 +106,13 @@
       <button id="near" class="ghost-btn" type="button">Stations near me</button>
       <span id="asof" class="muted">Loading stations…</span>
     </div>
+    {% if not replay %}
+    <label id="ride-opt"><input type="checkbox" id="ride-auto">
+      {{ 'Share my location with Google Maps for cycling time on station selection' if google_routes else 'Estimate cycling time from my location when I pick a station' }}
+    </label>
+    {% endif %}
+    <a class="walkthrough" href="/?replay=1&amp;station=7002">{{ 'Restart St. George replay' if replay else 'How it works' }} →</a>
+    {% if not replay %}<a href="/ride-info" class="muted" style="float:right;margin-top:17px" target="_blank" rel="noopener">Terms & privacy</a>{% endif %}
   </div>
 
   <div id="detail-view" hidden>
@@ -113,9 +121,13 @@
       <h2 id="sel-name"></h2>
       <span></span>
     </div>
+    {% if replay %}
     <div class="badge-wrap"><span id="sel-badge" class="pill"></span></div>
     <table><tbody id="sel-table"></tbody></table>
     <div id="alt"></div>
+    {% else %}
+    {% include "_ride.html" %}
+    {% endif %}
   </div>
 </section>
 
@@ -125,14 +137,13 @@
   <div class="ends"><span>Room to dock</span><span>Full</span></div>
   <div style="margin-top:6px" id="dot-key" hidden>
     <span class="dot" style="background:#1e7a46;margin-left:0"></span>ok
-    <span class="dot" style="background:#e8740c"></span>risky
+    {% if replay %}<span class="dot" style="background:#e8740c"></span>risky{% endif %}
     <span class="dot" style="background:#c0261b"></span>full
   </div>
 </div>
 
 <script>
 const REPLAY = {{ 'true' if replay else 'false' }};
-const QUERY = REPLAY ? '?replay=1' : '';
 const REFRESH_MS = {{ refresh_seconds }} * 1000;
 const HOME = { center: [43.6532, -79.3832], zoom: 13 };
 const DOT_ZOOM = 14;
@@ -179,10 +190,10 @@ map.on('zoomend', syncDots);
 
 async function loadStations() {
   try {
-    const res = await fetch('/api/stations' + QUERY);
+    const res = await fetch(REPLAY ? '/api/stations?replay=1' : '/api/stations?current=1');
     if (!res.ok) throw new Error(res.status);
     const data = await res.json();
-    stations = data.stations;
+    stations = data.stations.map(s => ({...s, observed_at:data.observed_at}));
     $('asof').textContent = `Data as of ${data.observed_local}`;
     heat.setLatLngs(stations.map(s => [s.lat, s.lon, heatWeight(s)]).filter(p => p[2] > 0));
     dots.clearLayers();
@@ -191,6 +202,7 @@ async function loadStations() {
         .bindTooltip(s.name).on('click', () => select(s.station_id)).addTo(dots);
     }
     syncDots();
+    return true;
   } catch (err) {
     $('asof').textContent = '';
     $('asof').append('Live data unavailable. ', el('a', { href: '/?replay=1', textContent: 'See the replay' }));
@@ -261,6 +273,7 @@ function directionsLink(url, text, secondary) {
   return el('a', { href: url, textContent: text, className: 'dir' + (secondary ? ' secondary' : ''), target: '_blank', rel: 'noopener' });
 }
 
+{% if replay %}
 function optionsTable(title, options, risky) {
   const body = el('tbody');
   options.forEach((o, i) => body.append(el('tr', {},
@@ -274,8 +287,7 @@ function optionsTable(title, options, risky) {
 function render(r) {
   $('sel-name').textContent = r.name;
   const [label, tone] = r.status !== 'open' ? STATUS[r.status]
-    : r.forecast.risk === 'high' ? [`High risk: may fill in ~${r.horizon_minutes} min`, 'warn']
-    : [`Likely to have a dock in ~${r.horizon_minutes} min`, 'ok'];
+    : r.forecast.risk === 'high' ? ['High risk of filling', 'warn'] : ['Likely to have a dock', 'ok'];
   $('sel-badge').textContent = label;
   $('sel-badge').className = 'pill ' + tone;
 
@@ -283,7 +295,7 @@ function render(r) {
     : r.dock_trend === 0 ? 'No change' : `${r.dock_trend > 0 ? '+' : '−'}${Math.abs(r.dock_trend)} docks since last update`;
   $('sel-table').replaceChildren(
     tableRow('Empty docks now', `${r.empty_docks} of ${r.capacity}`),
-    tableRow(`In ~${r.horizon_minutes} min`, r.status !== 'open' ? '—' : r.forecast.risk === 'high' ? 'High risk of no free dock' : 'Likely a free dock'),
+    tableRow('Forecast', 'Original 24-min model'),
     tableRow('Recent change', r.status === 'open' ? trend : '—'),
     tableRow('Data as of', r.observed_local + (r.mode === 'replay' ? ' (replay)' : '')),
   );
@@ -300,6 +312,7 @@ function render(r) {
   return options;
 }
 
+{% endif %}
 function focusMap(r, options) {
   focus.clearLayers();
   const selected = stations.find(x => x.station_id === r.station_id);
@@ -336,25 +349,49 @@ function panelSettled() {
   });
 }
 
+let selection = 0;
 async function select(id) {
+  const requestId = ++selection;
+  if (REPLAY) replayPlayer.close();
+  else ride.close();
   selectedId = id;
   showResults([]);
   search.value = '';
-  const res = await fetch(`/api/stations/${encodeURIComponent(id)}/prediction${QUERY}`);
-  if (!res.ok) { $('asof').textContent = res.status === 404 ? 'Station not found.' : 'Station data unavailable right now.'; return; }
-  const r = await res.json();
+  let r = stations.find(station => station.station_id === id);
+  try {
+    if (REPLAY) {
+      const res = await fetch(`/api/stations/${encodeURIComponent(id)}/prediction?replay=1`);
+      if (!res.ok) throw new Error(String(res.status));
+      r = await res.json();
+    }
+    if (!r) throw new Error('404');
+  } catch (error) {
+    if (requestId !== selection) return;
+    deselect();
+    $('asof').textContent = error.message === '404' ? 'Station not found.' : 'Station data unavailable. Please retry.';
+    return;
+  }
+  if (requestId !== selection) return;
   document.body.classList.add('selected');
   syncDots();
   $('search-view').hidden = true;
   $('detail-view').hidden = false;
-  const options = render(r);
+  const options = REPLAY ? render(r) : [];
+  if (!REPLAY) ride.show(r);
   const params = new URLSearchParams(location.search); params.set('station', id);
+  params.delete('horizon');
   history.replaceState(null, '', '?' + params);
+  if (REPLAY && id === '7002' && replayPlayer.start(r, options)) return;
   await panelSettled();
-  focusMap(r, options);
+  if (requestId !== selection) return;
+  if (REPLAY) focusMap(r, options);
+  else ride.fitAfterTransition(r, options);
 }
 
 function deselect() {
+  selection++;
+  if (REPLAY) replayPlayer.close();
+  else ride.close();
   selectedId = null;
   focus.clearLayers();
   document.body.classList.remove('selected');
@@ -362,17 +399,24 @@ function deselect() {
   $('detail-view').hidden = true;
   $('search-view').hidden = false;
   const params = new URLSearchParams(location.search); params.delete('station');
-  history.replaceState(null, '', params.toString() ? '?' + params : location.pathname);
+  params.delete('horizon');
+  history.replaceState(null, '', '?' + params);
   map.flyTo(HOME.center, HOME.zoom, { duration: 0.8 });
   search.focus();
 }
 $('back').addEventListener('click', deselect);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && selectedId) deselect(); });
 
+</script>
+{% if replay %}{% include "_replay.html" %}{% else %}{% include "_ride_script.html" %}{% endif %}
+<script>
 loadStations().then(() => {
   const wanted = new URLSearchParams(location.search).get('station');
-  if (wanted) select(wanted);
+  if (stations.length && (wanted || REPLAY)) select(wanted || '7002');
 });
-if (!REPLAY) setInterval(async () => { await loadStations(); if (selectedId) select(selectedId); }, REFRESH_MS);
+if (!REPLAY) setInterval(async () => {
+  const loaded = await loadStations();
+  if (selectedId) ride.refresh(loaded && stations.find(s => s.station_id === selectedId));
+}, REFRESH_MS);
 </script>
 </body></html>

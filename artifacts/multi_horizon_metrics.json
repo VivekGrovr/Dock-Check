@@ -1,0 +1,236 @@
+{
+  "12": {
+    "horizon_minutes": 12,
+    "test_rows": 850362,
+    "test_positives": 6492,
+    "test_base_rate": 0.007634395704417648,
+    "chosen_model": "boosted",
+    "rule": {
+      "precision": 0.07601308834633778,
+      "recall": 0.8838570548367222,
+      "true_positives": 5738,
+      "false_positives": 69749,
+      "false_negatives": 754,
+      "true_negatives": 774121,
+      "false_alerts_per_100": 8.20227150319511,
+      "missed_shortages_per_100": 0.08866812016529431
+    },
+    "dock_count_average_precision": 0.09698866206359533,
+    "models": {
+      "logistic": {
+        "threshold": 0.3888888888888889,
+        "average_precision": 0.12808970317697577,
+        "brier_score": 0.006887879756029251,
+        "probability_calibrated": true,
+        "calibration_method": "isotonic; fitted on validation days 19-21",
+        "precision": 0.25,
+        "recall": 0.0015403573629081946,
+        "true_positives": 10,
+        "false_positives": 30,
+        "false_negatives": 6482,
+        "true_negatives": 843840,
+        "false_alerts_per_100": 0.003527909290396325,
+        "missed_shortages_per_100": 0.7622636006782993
+      },
+      "boosted": {
+        "threshold": 0.09732016925246827,
+        "average_precision": 0.24650160723594414,
+        "brier_score": 0.006290525664964264,
+        "probability_calibrated": true,
+        "calibration_method": "isotonic; fitted on validation days 19-21",
+        "precision": 0.20103004291845494,
+        "recall": 0.7215033887861984,
+        "true_positives": 4684,
+        "false_positives": 18616,
+        "false_negatives": 1808,
+        "true_negatives": 825254,
+        "false_alerts_per_100": 2.1891853116672664,
+        "missed_shortages_per_100": 0.21261533323455187
+      }
+    },
+    "validation": {
+      "logistic": {
+        "precision": 0.21428571428571427,
+        "recall": 0.001058574453069866,
+        "true_positives": 3,
+        "false_positives": 11,
+        "false_negatives": 2831,
+        "true_negatives": 360410,
+        "false_alerts_per_100": 0.003028175799369589,
+        "missed_shortages_per_100": 0.7793423352741188,
+        "average_precision": 0.13525821106837027,
+        "brier_score": 0.007007155418478522,
+        "requested_precision_floor": 0.2
+      },
+      "boosted": {
+        "precision": 0.20043986803958813,
+        "recall": 0.7074805928016937,
+        "true_positives": 2005,
+        "false_positives": 7998,
+        "false_negatives": 829,
+        "true_negatives": 352423,
+        "false_alerts_per_100": 2.2017590948507246,
+        "missed_shortages_per_100": 0.22821433978885355,
+        "average_precision": 0.24193222875462217,
+        "brier_score": 0.006449540151018275,
+        "requested_precision_floor": 0.2
+      }
+    }
+  },
+  "24": {
+    "horizon_minutes": 24,
+    "test_rows": 849338,
+    "test_positives": 9565,
+    "test_base_rate": 0.011261712062806562,
+    "chosen_model": "boosted",
+    "rule": {
+      "precision": 0.10250832349547016,
+      "recall": 0.807945635128071,
+      "true_positives": 7728,
+      "false_positives": 67661,
+      "false_negatives": 1837,
+      "true_negatives": 772112,
+      "false_alerts_per_100": 7.96632200608003,
+      "missed_shortages_per_100": 0.21628609575928548
+    },
+    "dock_count_average_precision": 0.11786065645859098,
+    "models": {
+      "logistic": {
+        "threshold": 0.17896157230501772,
+        "average_precision": 0.14187944159936505,
+        "brier_score": 0.01003437402057923,
+        "probability_calibrated": true,
+        "calibration_method": "isotonic; fitted on validation days 19-21",
+        "precision": 0.18297671491504092,
+        "recall": 0.12158912702561422,
+        "true_positives": 1163,
+        "false_positives": 5193,
+        "false_negatives": 8402,
+        "true_negatives": 834580,
+        "false_alerts_per_100": 0.6114173626989491,
+        "missed_shortages_per_100": 0.9892410324276083
+      },
+      "boosted": {
+        "threshold": 0.1,
+        "average_precision": 0.2646845343784051,
+        "brier_score": 0.009088968097490617,
+        "probability_calibrated": true,
+        "calibration_method": "isotonic; fitted on validation days 19-21",
+        "precision": 0.21186670279057165,
+        "recall": 0.7358076319916361,
+        "true_positives": 7038,
+        "false_positives": 26181,
+        "false_negatives": 2527,
+        "true_negatives": 813592,
+        "false_alerts_per_100": 3.0825183849068334,
+        "missed_shortages_per_100": 0.29752583777012215
+      }
+    },
+    "validation": {
+      "logistic": {
+        "precision": 0.21067415730337077,
+        "recall": 0.1263537906137184,
+        "true_positives": 525,
+        "false_positives": 1967,
+        "false_negatives": 3630,
+        "true_negatives": 356109,
+        "false_alerts_per_100": 0.5430236506538645,
+        "missed_shortages_per_100": 1.0021229546891348,
+        "average_precision": 0.15562902393538336,
+        "brier_score": 0.010123276946348882,
+        "requested_precision_floor": 0.2
+      },
+      "boosted": {
+        "precision": 0.212254286909243,
+        "recall": 0.7328519855595668,
+        "true_positives": 3045,
+        "false_positives": 11301,
+        "false_negatives": 1110,
+        "true_negatives": 346775,
+        "false_alerts_per_100": 3.1198323721603067,
+        "missed_shortages_per_100": 0.3064342919297354,
+        "average_precision": 0.2653300652345328,
+        "brier_score": 0.009271591642950364,
+        "requested_precision_floor": 0.2
+      }
+    }
+  },
+  "36": {
+    "horizon_minutes": 36,
+    "test_rows": 848300,
+    "test_positives": 11545,
+    "test_base_rate": 0.013609572085347165,
+    "chosen_model": "boosted",
+    "rule": {
+      "precision": 0.1155951115834219,
+      "recall": 0.7537462104807275,
+      "true_positives": 8702,
+      "false_positives": 66578,
+      "false_negatives": 2843,
+      "true_negatives": 770177,
+      "false_alerts_per_100": 7.848402687728398,
+      "missed_shortages_per_100": 0.3351408699752446
+    },
+    "dock_count_average_precision": 0.12620387556810847,
+    "models": {
+      "logistic": {
+        "threshold": 0.19295750485044375,
+        "average_precision": 0.14694542811106953,
+        "brier_score": 0.012094902765321424,
+        "probability_calibrated": true,
+        "calibration_method": "isotonic; fitted on validation days 19-21",
+        "precision": 0.17704567442334132,
+        "recall": 0.30116933737548723,
+        "true_positives": 3477,
+        "false_positives": 16162,
+        "false_negatives": 8068,
+        "true_negatives": 820593,
+        "false_alerts_per_100": 1.9052222091241307,
+        "missed_shortages_per_100": 0.9510786278439232
+      },
+      "boosted": {
+        "threshold": 0.0966552279012199,
+        "average_precision": 0.2790628034004319,
+        "brier_score": 0.010935434229490074,
+        "probability_calibrated": true,
+        "calibration_method": "isotonic; fitted on validation days 19-21",
+        "precision": 0.20208763477861896,
+        "recall": 0.7630142919012559,
+        "true_positives": 8809,
+        "false_positives": 34781,
+        "false_negatives": 2736,
+        "true_negatives": 801974,
+        "false_alerts_per_100": 4.100082517977131,
+        "missed_shortages_per_100": 0.32252740775668987
+      }
+    },
+    "validation": {
+      "logistic": {
+        "precision": 0.20071455914252903,
+        "recall": 0.3141601757539445,
+        "true_positives": 1573,
+        "false_positives": 6264,
+        "false_negatives": 3434,
+        "true_negatives": 349936,
+        "false_alerts_per_100": 1.7341856608537487,
+        "missed_shortages_per_100": 0.9507013983671413,
+        "average_precision": 0.16454021771498606,
+        "brier_score": 0.01218472609512011,
+        "requested_precision_floor": 0.2
+      },
+      "boosted": {
+        "precision": 0.20154998439613023,
+        "recall": 0.7739165168763731,
+        "true_positives": 3875,
+        "false_positives": 15351,
+        "false_negatives": 1132,
+        "true_negatives": 340849,
+        "false_alerts_per_100": 4.249917637255092,
+        "missed_shortages_per_100": 0.313393704994643,
+        "average_precision": 0.2740146363804188,
+        "brier_score": 0.011170735029772031,
+        "requested_precision_floor": 0.2
+      }
+    }
+  }
+}

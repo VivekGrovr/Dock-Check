@@ -1,0 +1,92 @@
+<style>
+  body.selected #panel {
+    top:calc(12px + env(safe-area-inset-top)); background:rgba(255,255,255,.94);
+    max-height: min(78vh, calc(100% - 137px - env(safe-area-inset-top)));
+    overscroll-behavior:contain;
+  }
+  body.selected #legend { display:none; }
+  #ride-opt { display:flex; align-items:center; gap:7px; margin-top:12px; cursor:pointer; min-height:32px; }
+  #ride-opt input { accent-color:var(--brand); min-width:18px; height:18px; margin:0; }
+  #ride { margin:6px 0 9px; color:#173651; font-variant-numeric:tabular-nums; }
+  #ride .ride-row, #ride-form { display:flex; align-items:center; gap:7px; }
+  #ride .ride-row { justify-content:space-between; flex-wrap:wrap; }
+  #ride-now { font-size:13px; color:var(--muted); margin:0 1px 11px; }
+  #ride-now strong { color:var(--ink); font-weight:600; }
+  .ride-plan { background:#ebf4ff; border-radius:16px; padding:10px 12px; }
+  #ride a, #ride-opt a { color:var(--brand); font-weight:600; }
+  #ride a { font-size:.82rem; white-space:nowrap; }
+  #ride-form { margin-top:8px; }
+  #ride [hidden] { display:none; }
+  #ride button, #ride input { min-height:44px; border-radius:11px; border:0; touch-action:manipulation; font-family:inherit; }
+  #ride button { font-weight:650; cursor:pointer; background:var(--brand); color:white; font-size:.875rem; }
+  #ride button:active { transform:scale(.98); }
+  #ride button:disabled { opacity:.65; }
+  #ride :focus-visible { outline:3px solid #377fd4; outline-offset:2px; }
+  #ride #locate-ride { flex:1; padding:6px; }
+  #ride input { text-align:center; font-size:16px; padding:4px; width:60px; background:white; border:1px solid #bacfe3; appearance:textfield; }
+  #ride input::-webkit-inner-spin-button { appearance:none; }
+  #ride #ride-set { background:white; color:#084b8e; padding:6px 12px; border:1px solid #bdcee3; }
+  #ride-note, #ride-source, #ride-opt { font-size:.81rem; line-height:1.4; color:#3e556a; }
+  #ride-note:not(:empty), #ride-source:not(:empty) { margin-top:6px; }
+  #ride-summary { font-size:1rem; letter-spacing:-.018em; }
+  .planning #ride-summary { font-size:1.2rem; }
+  #ride .provider { background:white; color:#1f1f1f; font:500 14px Arial,sans-serif; padding:4px 6px; display:inline-block; border-radius:5px; }
+  #ride #ride-edit { min-height:32px; padding:0 3px; color:var(--brand); background:none; }
+
+  #ride-result { margin:12px 2px 4px; }
+  #ride-chance { display:flex; align-items:center; gap:12px; line-height:1.25; }
+  #ride-percent { font-size:1.85rem; letter-spacing:-.045em; white-space:nowrap; }
+  #ride-chance span { max-width:165px; font-size:.95rem; }
+  #ride-chance.good strong { color:var(--ok); }
+  #ride-chance.caution strong { color:#9d4b00; }
+  #ride-chance.unlikely strong { color:var(--warn); }
+  #ride-result .dir { color:white; padding:11px 14px; font-size:.95rem; }
+  #ride-backup { margin:12px 0 0; padding-top:10px; border-top:1px solid #dae3ec; }
+  #ride-backup .ride-row { flex-wrap:nowrap; }
+  #ride-backup .muted { margin:0 0 4px; }
+  #ride-backup small { display:block; color:var(--muted); margin-top:3px; }
+  #ride-next > a { display:block; text-align:center; margin-top:12px; }
+  #ride-next p { margin:10px 0 0; }
+  body.google-trip #map { visibility:hidden; }
+  body.google-trip { background:#edf3f8; }
+  body.google-trip #panel { max-height:calc(100% - 30px - env(safe-area-inset-bottom) - env(safe-area-inset-top)); background:white; }
+  @media(max-height:740px) {
+    #search-view #results { max-height:27vh; }
+    body:not(.selected):has(#results li) #legend { display:none; }
+  }
+  @media(max-width:370px) {
+    body.selected #panel { padding:11px; }
+    #ride .ride-plan { padding:8px 9px; }
+    #ride-form { gap:5px; }
+    #ride button, #ride-now { font-size:12px; }
+    #ride #ride-set { padding-inline:8px; }
+  }
+  @media(prefers-reduced-motion:reduce) {
+    #panel { transition:none; }
+    #ride button:active { transform:none; }
+  }
+</style>
+<section id="ride" aria-label="Cycling arrival">
+  <div id="ride-now" class="ride-row"><strong id="ride-docks"></strong><span id="ride-updated"></span></div>
+  <div class="ride-plan">
+    <div class="ride-row">
+      <strong id="ride-summary">How long is your ride?</strong>
+      <button type="button" id="ride-edit" hidden>Change</button>
+    </div>
+    <div id="ride-source"></div>
+    <form id="ride-form">
+      <button type="button" id="locate-ride">Use my location</button>
+      <span class="muted">or</span>
+      <input id="ride-time" aria-label="Cycling time in minutes" type="number" inputmode="numeric" placeholder="Min" min="1" max="240" required>
+      <button id="ride-set" type="submit">Check</button>
+    </form>
+    <div id="ride-note" role="status"></div>
+  </div>
+  <div id="ride-result" hidden>
+    <div id="ride-chance">
+      <strong id="ride-percent"></strong>
+      <span>chance of a free dock when you arrive</span>
+    </div>
+    <div id="ride-next"></div>
+  </div>
+</section>

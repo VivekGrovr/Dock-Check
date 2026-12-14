@@ -10,16 +10,18 @@ import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import average_precision_score, confusion_matrix, precision_recall_curve
-from sklearn.model_selection import KFold
+from sklearn.metrics import average_precision_score, brier_score_loss, confusion_matrix, precision_recall_curve
+from sklearn.isotonic import IsotonicRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler, TargetEncoder
 
 from features import CATEGORY_COLUMNS, CONTEXT_COLUMNS, NUMERIC_COLUMNS, STATION_COLUMNS, build_features
 from predict import ARTIFACT_PATH, RULE_MAX_DOCKS
-from prepare_data import HORIZON_MINUTES, PAIRS_PATH
+from prepare_data import HORIZONS_MINUTES, PAIRS_PATH
 
-METRICS_PATH = Path(__file__).parent / "artifacts" / "metrics.json"
+ARTIFACT_DIR = Path(__file__).parent / "artifacts"
+METRICS_PATH = ARTIFACT_DIR / "multi_horizon_metrics.json"
+MIN_PRECISION_TARGET = 0.20
 
 
 def build_pipeline():
@@ -38,7 +40,7 @@ def build_boosted_pipeline():
     TargetEncoder cross-fits during training, so a station's encoding never uses its own label row.
     """
     preprocess = ColumnTransformer([
-        ("station", TargetEncoder(target_type="binary", cv=KFold(5, shuffle=True, random_state=0)), STATION_COLUMNS),
+        ("station", TargetEncoder(target_type="binary", cv=5, shuffle=True, random_state=0), STATION_COLUMNS),
         ("numbers", "passthrough", NUMERIC_COLUMNS + CONTEXT_COLUMNS),
     ])
     model = HistGradientBoostingClassifier(
@@ -88,37 +90,60 @@ def load_split(pairs, split):
     return build_features(part), part["label"].to_numpy(), part
 
 
-def main():
-    pairs = pd.read_parquet(PAIRS_PATH)
+def train_horizon(horizon):
+    pairs_path = PAIRS_PATH.with_name(f"pairs_{horizon}.parquet")
+    if not pairs_path.exists():
+        raise FileNotFoundError(f"{pairs_path} not found. Run prepare_data.py first.")
+
+    pairs = pd.read_parquet(pairs_path)
     X_train, y_train, _ = load_split(pairs, "train")
     X_val, y_val, val_rows = load_split(pairs, "validation")
     X_test, y_test, test_rows = load_split(pairs, "test")
+    print(f"\\n=== {horizon}-minute horizon ===")
     print("train/validation/test rows:", len(y_train), len(y_val), len(y_test))
 
-    val_rule = val_rows["num_docks_available"].to_numpy() <= RULE_MAX_DOCKS
-    rule_val_precision = alert_metrics(y_val, val_rule)["precision"]
-    print(f"rule on validation: precision {rule_val_precision:.3f}")
+    # Use the first half of validation to calibrate probabilities and the later half
+    # to choose the alert threshold. The final test week remains untouched.
+    val_days = pd.to_datetime(val_rows["observed_at"], utc=True).dt.day
+    calibration_mask = val_days <= 21
+    threshold_mask = val_days >= 22
+    if not calibration_mask.any() or not threshold_mask.any():
+        raise ValueError("Validation data must cover both calibration (days 19-21) and threshold selection (days 22-24).")
+    val_rule = val_rows.loc[threshold_mask, "num_docks_available"].to_numpy() <= RULE_MAX_DOCKS
+    rule_val_precision = alert_metrics(y_val[threshold_mask], val_rule)["precision"]
 
-    fitted, thresholds, validation = {}, {}, {}
+    fitted, calibrators, thresholds, validation = {}, {}, {}, {}
     for name, build in CANDIDATES.items():
         pipeline = build().fit(X_train, y_train)
-        probability = pipeline.predict_proba(X_val)[:, 1]
-        threshold = choose_threshold(y_val, probability, rule_val_precision)
-        fitted[name], thresholds[name] = pipeline, threshold
+        raw_val_probability = pipeline.predict_proba(X_val)[:, 1]
+        calibrator = IsotonicRegression(out_of_bounds="clip").fit(
+            raw_val_probability[calibration_mask], y_val[calibration_mask]
+        )
+        calibrated_val_probability = calibrator.predict(raw_val_probability)
+        target_precision = max(rule_val_precision, MIN_PRECISION_TARGET)
+        threshold = choose_threshold(
+            y_val[threshold_mask], calibrated_val_probability[threshold_mask], target_precision
+        )
+        if threshold is None and target_precision > rule_val_precision:
+            threshold = choose_threshold(
+                y_val[threshold_mask], calibrated_val_probability[threshold_mask], rule_val_precision
+            )
+        fitted[name], calibrators[name], thresholds[name] = pipeline, calibrator, threshold
         validation[name] = None if threshold is None else {
-            **alert_metrics(y_val, probability >= threshold),
-            "average_precision": float(average_precision_score(y_val, probability)),
+            **alert_metrics(y_val[threshold_mask], calibrated_val_probability[threshold_mask] >= threshold),
+            "average_precision": float(average_precision_score(y_val[threshold_mask], calibrated_val_probability[threshold_mask])),
+            "brier_score": float(brier_score_loss(y_val[threshold_mask], calibrated_val_probability[threshold_mask])),
+            "requested_precision_floor": float(target_precision),
         }
         print(name, "validation:", {k: round(v, 4) for k, v in (validation[name] or {}).items()
-                                    if k in ("precision", "recall", "average_precision")})
+                                    if k in ("precision", "recall", "average_precision", "brier_score")})
 
     chosen = choose_model(validation)
     print("chosen on validation:", chosen)
 
-    # The test week is scored once, after every choice above was made on validation.
     test_rule = test_rows["num_docks_available"].to_numpy() <= RULE_MAX_DOCKS
     metrics = {
-        "horizon_minutes": HORIZON_MINUTES,
+        "horizon_minutes": horizon,
         "test_rows": int(len(y_test)),
         "test_positives": int(y_test.sum()),
         "test_base_rate": float(y_test.mean()),
@@ -129,22 +154,42 @@ def main():
         "validation": validation,
     }
     for name, pipeline in fitted.items():
-        probability = pipeline.predict_proba(X_test)[:, 1]
-        entry = {"threshold": thresholds[name], "average_precision": float(average_precision_score(y_test, probability))}
+        raw_probability = pipeline.predict_proba(X_test)[:, 1]
+        probability = calibrators[name].predict(raw_probability)
+        entry = {
+            "threshold": thresholds[name],
+            "average_precision": float(average_precision_score(y_test, probability)),
+            "brier_score": float(brier_score_loss(y_test, probability)),
+            "probability_calibrated": True,
+            "calibration_method": "isotonic; fitted on validation days 19-21",
+        }
         if thresholds[name] is not None:
             entry.update(alert_metrics(y_test, probability >= thresholds[name]))
         metrics["models"][name] = entry
 
-    Path(ARTIFACT_PATH).parent.mkdir(exist_ok=True)
+    artifact_path = ARTIFACT_DIR / f"dock_risk_{horizon}.joblib"
+    selected_name = chosen or "logistic"
     artifact = {
-        "pipeline": fitted[chosen] if chosen else fitted["logistic"],
-        "threshold": thresholds[chosen] if chosen else None,
+        "pipeline": fitted[selected_name],
+        "calibrator": calibrators[selected_name],
+        "threshold": thresholds[selected_name] if chosen else None,
         "model_name": chosen or "rule",
-        "horizon_minutes": HORIZON_MINUTES,
+        "horizon_minutes": horizon,
+        "probability_calibrated": True,
     }
-    joblib.dump(artifact, ARTIFACT_PATH)
-    METRICS_PATH.write_text(json.dumps(metrics, indent=2))
-    print(json.dumps({k: metrics[k] for k in ("chosen_model", "rule", "models")}, indent=2))
+    joblib.dump(artifact, artifact_path)
+    print(json.dumps({"chosen_model": chosen, "rule": metrics["rule"], "models": metrics["models"]}, indent=2))
+    return metrics
+
+
+def main():
+    ARTIFACT_DIR.mkdir(exist_ok=True)
+    all_metrics = {}
+    for horizon in HORIZONS_MINUTES:
+        all_metrics[str(horizon)] = train_horizon(horizon)
+    METRICS_PATH.write_text(json.dumps(all_metrics, indent=2))
+    print(f"\\nSaved multi-horizon metrics to {METRICS_PATH}")
+
 
 
 if __name__ == "__main__":

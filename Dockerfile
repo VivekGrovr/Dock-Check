@@ -4,10 +4,10 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY app.py gbfs.py predict.py features.py ./
+COPY app.py arrival.py gbfs.py predict.py features.py ./
 COPY templates/ templates/
 COPY fixtures/ fixtures/
-COPY artifacts/dock_risk.joblib artifacts/dock_risk.joblib
+COPY artifacts/dock_risk*.joblib artifacts/
 
 ENV PORT=8080
 EXPOSE 8080
