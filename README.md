@@ -89,11 +89,11 @@ cd android && ./gradlew assembleDebug                                           
 
 The server address is `dockCheckUrl` in `android/gradle.properties`. The default is a Wi-Fi test address (the phone must be on the same network; "Stations near me" needs HTTPS, so it won't work there). After deploying, set it to the public `https://` URL and rebuild. Plain `http` is then switched off automatically.
 
-## Deploy (Google Cloud Run)
+## Deploy from GitHub to Cloud Run
 
-```bash
-gcloud run deploy dock-check --source . --region northamerica-northeast2 --allow-unauthenticated --min-instances 1
-```
+[Live app](https://dock-check-6obyxaboxa-pd.a.run.app/) · [Replay St. George](https://dock-check-6obyxaboxa-pd.a.run.app/?replay=1&station=7002) · [One-time setup and rollback](docs/deployment.md)
+
+After setup, pull requests to `main` test the app and Docker image. Merging to `main` also updates the existing `dock-check` service in Toronto and verifies the live URL and replay. The [workflow](.github/workflows/cloud-run.yml) uses short-lived Google credentials.
 
 The service fetches the feed only when someone opens a page (cached for 60 s). The trend feature needs a previous fetch from 6–18 minutes earlier, so after a quiet spell the page says "warming up" and uses a trend of 0. That costs very little: re-scoring the test week with the trend forced to 0 gives recall 0.841 vs 0.842.
 
