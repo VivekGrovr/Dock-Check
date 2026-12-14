@@ -1,4 +1,4 @@
-"""Flask service: live station status + 24-minute dock-shortage forecast for riders."""
+"""Flask service: live station status + 12-minute dock-shortage forecast for riders."""
 
 import threading
 from pathlib import Path
@@ -7,7 +7,6 @@ import numpy as np
 import pandas as pd
 from flask import Flask, abort, jsonify, render_template, request
 
-from features import add_neighbor_features
 from gbfs import fetch_feeds, parse_feeds
 from predict import load_artifact, predict_risk
 
@@ -84,8 +83,7 @@ def load_replay(path=REPLAY_PATH):
 
 
 def score_stations(frame, observed_at, artifact):
-    # Neighbourhood features come from the whole snapshot, exactly as in training.
-    frame = add_neighbor_features(frame.assign(observed_at=observed_at), "observed_at")
+    frame = frame.copy()
     closed = ~(frame["is_installed"] & frame["is_returning"]) | (frame["capacity"] <= 0)
     stale = frame["last_reported"].isna() | ((observed_at - frame["last_reported"]) > MAX_STATION_AGE)
     full = frame["num_docks_available"] <= 0
@@ -94,7 +92,7 @@ def score_stations(frame, observed_at, artifact):
 
     is_open = frame["status"] == "open"
     if is_open.any():
-        rows = frame[is_open]
+        rows = frame[is_open].assign(observed_at=observed_at)
         result = predict_risk(artifact, rows)
         frame.loc[is_open, "risk"] = np.where(result["alert"].to_numpy(), "high", "low")
     return frame
@@ -209,10 +207,16 @@ def create_app(fetch=fetch_feeds, clock=utc_now, artifact=None):
             "horizon_minutes": int(artifact["horizon_minutes"]), "stations": stations,
         })
 
-    @app.get("/")
     @app.get("/map")
-    def home():
-        return render_template("home.html", replay=request.args.get("replay") == "1", refresh_seconds=REFRESH_SECONDS)
+    def map_page():
+        return render_template("map.html", replay=request.args.get("replay") == "1", refresh_seconds=REFRESH_SECONDS)
+
+    @app.get("/")
+    def index():
+        scored, observed_at, _, mode = snapshot()
+        stations = scored.sort_values("name")[["station_id", "name", "lat", "lon", "status"]].to_dict("records")
+        observed_local = observed_at.tz_convert("America/Toronto").strftime("%b %-d, %-I:%M %p")
+        return render_template("index.html", stations=stations, mode=mode, observed_local=observed_local)
 
     @app.get("/station/<station_id>")
     def station_page(station_id):

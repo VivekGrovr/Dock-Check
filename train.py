@@ -1,4 +1,4 @@
-"""Train candidate models, compare them with the two-dock rule, and save the one that wins on validation."""
+"""Train the dock-shortage model, benchmark it against the two-dock rule, and save it."""
 
 import json
 import sys
@@ -8,47 +8,25 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
-from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import average_precision_score, confusion_matrix, precision_recall_curve
-from sklearn.model_selection import KFold
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import OneHotEncoder, StandardScaler, TargetEncoder
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
-from features import CATEGORY_COLUMNS, CONTEXT_COLUMNS, NUMERIC_COLUMNS, STATION_COLUMNS, build_features
+from features import CATEGORY_COLUMNS, NUMERIC_COLUMNS, build_features
 from predict import ARTIFACT_PATH, RULE_MAX_DOCKS
 from prepare_data import HORIZON_MINUTES, PAIRS_PATH
 
-METRICS_PATH = Path(__file__).parent / "artifacts" / "metrics.json"
+METRICS_PATH = Path("artifacts/metrics.json")
 
 
 def build_pipeline():
-    """Baseline: logistic regression on the station's own counts plus time of day."""
     preprocess = ColumnTransformer([
         ("numeric", StandardScaler(), NUMERIC_COLUMNS),
         ("time", OneHotEncoder(handle_unknown="ignore"), CATEGORY_COLUMNS),
     ])
     model = LogisticRegression(class_weight="balanced", max_iter=1000)
     return Pipeline([("preprocess", preprocess), ("model", model)])
-
-
-def build_boosted_pipeline():
-    """Gradient-boosted trees with neighbourhood, location and a learned per-station tendency to fill.
-
-    TargetEncoder cross-fits during training, so a station's encoding never uses its own label row.
-    """
-    preprocess = ColumnTransformer([
-        ("station", TargetEncoder(target_type="binary", cv=KFold(5, shuffle=True, random_state=0)), STATION_COLUMNS),
-        ("numbers", "passthrough", NUMERIC_COLUMNS + CONTEXT_COLUMNS),
-    ])
-    model = HistGradientBoostingClassifier(
-        class_weight="balanced", learning_rate=0.1, max_leaf_nodes=63, min_samples_leaf=200,
-        max_iter=400, early_stopping=True, validation_fraction=0.1, n_iter_no_change=20, random_state=0,
-    )
-    return Pipeline([("preprocess", preprocess), ("model", model)])
-
-
-CANDIDATES = {"logistic": build_pipeline, "boosted": build_boosted_pipeline}
 
 
 def choose_threshold(y_true, probability, min_precision):
@@ -60,14 +38,6 @@ def choose_threshold(y_true, probability, min_precision):
     candidates = np.where(ok)[0]
     best = candidates[np.argmax(recall[:-1][candidates])]
     return float(thresholds[best])
-
-
-def choose_model(validation_results):
-    """Pick the model that catches the most shortages on validation; average precision breaks ties."""
-    usable = {name: r for name, r in validation_results.items() if r is not None}
-    if not usable:
-        return None
-    return max(usable, key=lambda name: (round(usable[name]["recall"], 4), usable[name]["average_precision"]))
 
 
 def alert_metrics(y_true, alert):
@@ -95,56 +65,34 @@ def main():
     X_test, y_test, test_rows = load_split(pairs, "test")
     print("train/validation/test rows:", len(y_train), len(y_val), len(y_test))
 
+    pipeline = build_pipeline().fit(X_train, y_train)
+
     val_rule = val_rows["num_docks_available"].to_numpy() <= RULE_MAX_DOCKS
     rule_val_precision = alert_metrics(y_val, val_rule)["precision"]
-    print(f"rule on validation: precision {rule_val_precision:.3f}")
+    val_probability = pipeline.predict_proba(X_val)[:, 1]
+    threshold = choose_threshold(y_val, val_probability, rule_val_precision)
+    print(f"rule precision on validation: {rule_val_precision:.3f} | chosen threshold: {threshold}")
 
-    fitted, thresholds, validation = {}, {}, {}
-    for name, build in CANDIDATES.items():
-        pipeline = build().fit(X_train, y_train)
-        probability = pipeline.predict_proba(X_val)[:, 1]
-        threshold = choose_threshold(y_val, probability, rule_val_precision)
-        fitted[name], thresholds[name] = pipeline, threshold
-        validation[name] = None if threshold is None else {
-            **alert_metrics(y_val, probability >= threshold),
-            "average_precision": float(average_precision_score(y_val, probability)),
-        }
-        print(name, "validation:", {k: round(v, 4) for k, v in (validation[name] or {}).items()
-                                    if k in ("precision", "recall", "average_precision")})
-
-    chosen = choose_model(validation)
-    print("chosen on validation:", chosen)
-
-    # The test week is scored once, after every choice above was made on validation.
+    # Test period is scored once, after every choice above was made on validation.
+    test_probability = pipeline.predict_proba(X_test)[:, 1]
     test_rule = test_rows["num_docks_available"].to_numpy() <= RULE_MAX_DOCKS
     metrics = {
         "horizon_minutes": HORIZON_MINUTES,
         "test_rows": int(len(y_test)),
         "test_positives": int(y_test.sum()),
         "test_base_rate": float(y_test.mean()),
-        "chosen_model": chosen,
         "rule": alert_metrics(y_test, test_rule),
+        "model_average_precision": float(average_precision_score(y_test, test_probability)),
         "dock_count_average_precision": float(average_precision_score(y_test, -test_rows["num_docks_available"])),
-        "models": {},
-        "validation": validation,
+        "threshold": threshold,
     }
-    for name, pipeline in fitted.items():
-        probability = pipeline.predict_proba(X_test)[:, 1]
-        entry = {"threshold": thresholds[name], "average_precision": float(average_precision_score(y_test, probability))}
-        if thresholds[name] is not None:
-            entry.update(alert_metrics(y_test, probability >= thresholds[name]))
-        metrics["models"][name] = entry
+    if threshold is not None:
+        metrics["model"] = alert_metrics(y_test, test_probability >= threshold)
 
     Path(ARTIFACT_PATH).parent.mkdir(exist_ok=True)
-    artifact = {
-        "pipeline": fitted[chosen] if chosen else fitted["logistic"],
-        "threshold": thresholds[chosen] if chosen else None,
-        "model_name": chosen or "rule",
-        "horizon_minutes": HORIZON_MINUTES,
-    }
-    joblib.dump(artifact, ARTIFACT_PATH)
+    joblib.dump({"pipeline": pipeline, "threshold": threshold, "horizon_minutes": HORIZON_MINUTES}, ARTIFACT_PATH)
     METRICS_PATH.write_text(json.dumps(metrics, indent=2))
-    print(json.dumps({k: metrics[k] for k in ("chosen_model", "rule", "models")}, indent=2))
+    print(json.dumps(metrics, indent=2))
 
 
 if __name__ == "__main__":
