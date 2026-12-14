@@ -1,0 +1,288 @@
+<style>
+  body.replaying { --bar-height:calc(112px + env(safe-area-inset-bottom)); }
+  body.replaying #legend { display:none; }
+  body.replaying #panel {
+    top:calc(12px + env(safe-area-inset-top)); max-height:min(53vh, calc(100% - var(--bar-height) - 165px));
+    background:rgba(255,255,255,.82); padding:12px 16px; transition:none;
+  }
+  body.replaying th, body.replaying td { padding:6px; }
+  body.replaying .leaflet-bottom { bottom:var(--bar-height); }
+  body.replaying .alt-title { margin:10px 2px 3px; }
+  .replay-option {
+    display:grid; grid-template-columns:1.5fr 1fr auto; gap:6px; align-items:center;
+    padding:5px; font-size:14px; min-height:44px; border-bottom:1px solid rgba(22,32,44,.1);
+  }
+  .replay-option button { border:0; cursor:pointer; min-height:34px; }
+  .replay-full { background:var(--warn); }
+  #replay-player {
+    position:fixed; z-index:1002; bottom:0; left:0; width:100%; background:#fbfdff;
+    padding:8px 14px calc(5px + env(safe-area-inset-bottom)); box-shadow:0 -3px 16px #16202c1a;
+  }
+  #replay-player .player-inner { position:relative; max-width:530px; margin:auto; }
+  #replay-player button { font:inherit; color:var(--brand); background:transparent; border:0; cursor:pointer; padding:0; }
+  #replay-player .transport { display:flex; align-items:center; gap:8px; font-size:14px; }
+  #replay-player .transport strong { margin-right:auto; }
+  #replay-player #replay-play { background:var(--brand); color:white; font-weight:650; padding:8px 12px; border-radius:10px; min-height:38px; }
+  #replay-player #replay-reset { background:#edf2f7; border-radius:50%; min-width:38px; height:38px; font-size:22px; }
+  #replay-seek { display:block; width:100%; margin:2px 0 0; accent-color:var(--brand); height:26px; cursor:ew-resize; }
+  #replay-player .steps { display:flex; justify-content:space-between; }
+  #replay-player .steps button { color:var(--muted); font-size:12px; min-height:29px; }
+  #replay-player .steps [aria-current="step"] { color:var(--brand); font-weight:700; }
+  #replay-notice {
+    position:absolute; bottom:calc(100% + 34px); left:0; display:flex; align-items:center; gap:13px;
+    padding:11px 15px; border-radius:16px; background:rgba(255,255,255,.96);
+    box-shadow:0 4px 22px #19334430,0 1px 3px #19334420; pointer-events:none; opacity:0;
+    transition:opacity .42s ease, transform .42s ease; transform:translateY(5px);
+    font-variant-numeric:tabular-nums; max-width:calc(100% - 44px);
+  }
+  #replay-notice.show { opacity:1; transform:none; transition-duration:.28s; }
+  #replay-notice[data-phase="1"] { left:8%; }
+  #replay-notice[data-phase="2"] { left:auto; right:44px; }
+  #replay-notice .when { font-weight:700; font-size:13px; color:var(--brand); white-space:nowrap; }
+  #replay-notice .read { padding-left:12px; border-left:1px solid #d7e0e8; display:grid; white-space:nowrap; font-size:12px; color:var(--muted); }
+  #replay-notice strong { color:#156a42; font-size:16px; letter-spacing:-.35px; }
+  #replay-notice[data-phase="1"] strong { color:#a34c03; }
+  #replay-notice[data-phase="2"] strong, #replay-notice[data-phase="3"] #george-count { color:var(--warn); }
+  #replay-notice[data-phase="3"] { right:44px; justify-content:space-between; gap:7px; }
+  #replay-notice .arrival { display:block; color:var(--muted); font-size:11px; font-weight:500; }
+  #replay-notice:not([data-phase="3"]) .arrival, #replay-notice:not([data-phase="3"]) .second { display:none; }
+  @media(max-width:370px){
+    body.replaying #panel { padding:10px 12px; }
+    body.replaying table,.replay-option { font-size:13px; }
+    #replay-player { padding-inline:10px; }
+    #replay-player .transport { font-size:12px; gap:5px; }
+    #replay-player #replay-play { padding-inline:8px; }
+    #replay-notice { padding:9px 8px; }
+    #replay-notice .read { padding-left:6px; font-size:11px; }
+    #replay-notice strong { font-size:13px; }
+    #replay-notice .when { font-size:11.5px; }
+  }
+  @media(max-height:530px) {
+    body.replaying #panel { max-height:calc(100% - var(--bar-height) - 20px); width:48%; left:2%; transform:none; }
+    #replay-notice { bottom:calc(100% + 12px); }
+  }
+  @media(prefers-reduced-motion:reduce) {
+    #replay-notice, #panel { transition:none; }
+  }
+</style>
+<section id="replay-player" aria-label="Historical replay controls" hidden>
+  <div class="player-inner">
+    <div id="replay-notice" role="status" aria-atomic="true">
+      <div class="when"><span id="moment-time"></span><span class="arrival">Arrival</span></div>
+      <div class="read">St. George<strong id="george-count"></strong></div>
+      <div class="read second">Huron<strong id="huron-count"></strong></div>
+    </div>
+    <div class="transport">
+      <strong>Historical replay</strong>
+      <button id="replay-play" type="button">Play</button>
+      <button id="replay-reset" type="button" aria-label="Restart replay">↻</button>
+    </div>
+    <input id="replay-seek" type="range" aria-label="Replay time" min="0" max="{{ replay_records[-1].seconds }}" value="0">
+    <div class="steps">{% for row in replay_records %}<button type="button">{{ row.time }}</button>{% endfor %}</div>
+  </div>
+</section>
+<script id="replay-records" type="application/json">{{ replay_records | tojson }}</script>
+<script>
+const replayPlayer = (() => {
+  const records = JSON.parse($('replay-records').textContent);
+  const player = $('replay-player'), slider = $('replay-seek'), notice = $('replay-notice');
+  const steps = [...player.querySelectorAll('.steps button')];
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const origin = '7002', huron = '7419';
+  const end = records[3].seconds, decision = records[1].seconds;
+  let choices, chosen, elapsed, phase, playing, lastTick, animation, hideNotice;
+
+  function popup() {
+    clearTimeout(hideNotice);
+    const record = records[phase], n = record.counts[origin];
+    notice.dataset.phase = phase;
+    $('moment-time').textContent = record.time;
+    $('george-count').textContent = n ? (phase === 1 ? 'Only ' : '') + n + ' available' : 'Full';
+    $('huron-count').textContent = phase === 3 ? record.counts[huron] + ' available' : '';
+    notice.classList.add('show');
+    hideNotice = setTimeout(() => notice.classList.remove('show'), phase === 3 ? 5300 : 2660);
+  }
+
+  function showHeat(record) {
+    const points = [];
+    for (const s of stations) {
+      const n = record.counts[s.station_id];
+      if (n == null || !s.capacity) continue;
+      const weight = heatWeight({status:'open', fullness:1 - n / s.capacity});
+      if (weight) points.push([s.lat, s.lon, weight]);
+    }
+    heat.setLatLngs(points);
+  }
+
+  function drawMap(refit) {
+    const counts = records[phase].counts;
+    const zoomIn = elapsed > decision || (phase === 1 && playing);
+    // Keep the recommended pin visible on small maps. Other options stay in the list.
+    const visible = choices.filter(s => [origin, huron, chosen].includes(s.station_id));
+    focus.clearLayers();
+    for (const s of visible) {
+      const id = s.station_id, active = id === chosen, free = counts[id];
+      const icon = active
+        ? {html:'<div class="pin"></div>', iconSize:[26,26], iconAnchor:[13,26]}
+        : {html:`<div class="alt-pin ${!free ? 'replay-full' : ''}">${choices.indexOf(s) || '!'}</div>`, iconSize:[22,22]};
+      const marker = L.marker([s.lat, s.lon], {
+        icon:L.divIcon({...icon, className:''}), zIndexOffset:active ? 1000 : 0,
+        title:s.name, alt:s.name
+      }).on('click', () => choose(id)).addTo(focus);
+      const name = id === origin ? 'St. George' : id === huron ? 'Huron' : s.name.split(' / ')[0];
+      marker.bindTooltip(el('strong', {textContent:name + ' · ' + (free ? free + ' free' : 'Full')}),
+        {permanent:zoomIn && [origin, huron].includes(id), direction:'bottom', offset:[0, 6]});
+    }
+    if (!refit) return;
+    const bounds = L.latLngBounds(visible.map(s => [s.lat, s.lon]));
+    const box = $('panel').getBoundingClientRect(), wide = innerHeight <= 530;
+    const top = wide ? [box.right + 20, 35] : [44, box.bottom + 36];
+    const bottom = [50, player.offsetHeight + (zoomIn ? 110 : 90)];
+    if (innerHeight <= top[1] + bottom[1] + 20) bottom[1] = player.offsetHeight + 24;
+    map.stop();
+    map.flyToBounds(bounds, {paddingTopLeft:top, paddingBottomRight:bottom,
+      maxZoom:zoomIn ? 17 : 16, animate:!reduced, duration:0.75});
+  }
+
+  function display(refit, announce) {
+    const record = records[phase], count = record.counts[chosen];
+    const station = choices.find(s => s.station_id === chosen);
+    const delta = phase ? count - records[phase - 1].counts[chosen] : 0;
+    const change = !phase ? 'First reading' : !delta ? 'No change'
+      : (delta > 0 ? '+' : '−') + Math.abs(delta) + (Math.abs(delta) === 1 ? ' dock' : ' docks');
+    const other = chosen === origin ? huron : origin;
+    const otherName = other === huron ? 'Huron' : 'St. George';
+    const highRisk = station.risk === 'high';
+    const risk = highRisk ? 'High risk: may fill in ~24 min' : 'Likely to have a dock in ~24 min';
+    const labels = ['Before the forecast', risk, count ? 'Docks available' : 'Full now',
+                    count ? 'Docks available at arrival' : 'Full at arrival'];
+    const comparison = otherName + (phase === 3 ? ' had ' : ' has ') + (record.counts[other] || 'no') + ' free docks';
+    const details = ['At ' + records[1].time, highRisk ? 'High risk of no free dock' : 'Likely a free dock',
+                     comparison, comparison];
+    $('sel-name').textContent = station.name;
+    $('sel-badge').textContent = labels[phase];
+    $('sel-badge').className = 'pill ' + (!phase ? 'grey' : (phase === 1 ? highRisk : !count) ? 'warn' : 'ok');
+    $('sel-table').replaceChildren(
+      tableRow('Empty docks now', count + ' of ' + station.capacity),
+      tableRow(['Forecast','In ~24 min','Station update','Recorded outcome'][phase], details[phase]),
+      tableRow('Since last update', change),
+      tableRow('Data as of', 'Oct 27, ' + record.time + ' (replay)'));
+    const showingOrigin = chosen === origin;
+    const options = showingOrigin ? choices.slice(1) : [choices[0]];
+    $('alt').replaceChildren(el('div', {className:'alt-title', textContent:showingOrigin
+      ? (phase ? 'Better stations nearby' : 'Nearby stations') : 'Original destination'}));
+    options.forEach((s, index) => {
+      const distance = showingOrigin ? s.distance_m : station.distance_m;
+      const button = el('button', {type:'button', className:index ? 'dir secondary' : 'dir',
+        textContent:showingOrigin ? 'Go' : 'View'});
+      button.setAttribute('aria-label', button.textContent + ' · ' + s.name);
+      button.onclick = () => choose(s.station_id);
+      $('alt').append(el('div', {className:'replay-option'},
+        el('span', {textContent:(showingOrigin ? (index+1)+'. ' : '') + s.name}),
+        el('span', {textContent:distance + ' m · ' + record.counts[s.station_id] + ' free'}), button));
+    });
+    $('panel').scrollTop = 0;
+    steps.forEach((b, i) => b.setAttribute('aria-current', i === phase ? 'step' : 'false'));
+    slider.setAttribute('aria-valuetext', record.time + ' observation');
+    showHeat(record);
+    drawMap(refit);
+    if (announce) popup();
+  }
+
+  function choose(id) {
+    chosen = id;
+    const resume = !playing && elapsed === decision;
+    if (resume) play();
+    else display(true, false);
+  }
+
+  function updateButton() {
+    $('replay-play').textContent = playing ? 'Ⅱ  Pause' : elapsed === end ? '▶  Play again'
+      : elapsed === decision && chosen === origin ? '▶  Stay at St. George' : elapsed ? '▶  Continue' : '▶  Play replay';
+  }
+
+  function pause() {
+    cancelAnimationFrame(animation);
+    playing = false;
+    updateButton();
+  }
+
+  function seek(seconds, dragging = false) {
+    const previous = phase;
+    const wasZoomed = elapsed > decision || (phase === 1 && playing);
+    elapsed = seconds;
+    phase = records.filter(r => r.seconds <= elapsed).length - 1;
+    slider.value = elapsed;
+    pause();
+    // Dragging between observations only moves the thumb.
+    if (dragging && previous === phase && wasZoomed === (elapsed > decision)) return;
+    display(true, true);
+  }
+
+  function tick(now) {
+    if (!playing) return;
+    const before = elapsed;
+    // Each real second advances about 204 seconds of archived time.
+    elapsed += Math.min(80, now - lastTick) * .204;
+    lastTick = now;
+    if (before < decision && elapsed >= decision) return seek(decision);
+    if (elapsed >= end) return seek(end);
+    slider.value = Math.floor(elapsed);
+    if (before < records[2].seconds && elapsed >= records[2].seconds) {
+      phase = 2;
+      display(false, true);
+    }
+    animation = requestAnimationFrame(tick);
+  }
+
+  function play() {
+    if (elapsed === end) reset();
+    else if (elapsed === 0 && !notice.classList.contains('show')) popup();
+    playing = true;
+    if (elapsed === decision) display(true, false);
+    updateButton();
+    lastTick = performance.now();
+    animation = requestAnimationFrame(tick);
+  }
+
+  function reset() {
+    chosen = origin;
+    seek(0);
+  }
+
+  function start(report, options) {
+    // Get the warning and the ranked alternatives from the existing prediction API.
+    if (report.forecast?.risk !== 'high' || report.recommended?.station_id !== huron) return false;
+    choices = [report, ...options].map(o => ({
+      ...stations.find(s => s.station_id === o.station_id), distance_m:o.distance_m
+    }));
+    if (!choices.every(s => s.station_id && records.every(r => r.counts[s.station_id] != null))) return false;
+    player.hidden = false;
+    document.body.classList.add('replaying');
+    reset();
+    if (!reduced) play();
+    return true;
+  }
+
+  function close() {
+    if (player.hidden) return;
+    pause();
+    clearTimeout(hideNotice);
+    notice.classList.remove('show');
+    player.hidden = true;
+    document.body.classList.remove('replaying');
+    showHeat(records[1]);
+  }
+
+  $('replay-play').onclick = () => playing ? pause() : play();
+  $('replay-reset').onclick = reset;
+  steps.forEach((b, i) => b.onclick = () => seek(records[i].seconds));
+  slider.oninput = () => {
+    const n = Number(slider.value);
+    seek(records.find(r => Math.abs(r.seconds - n) < 25)?.seconds ?? n, true);
+  };
+  window.addEventListener('resize', () => { if (!player.hidden) drawMap(true); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && playing) pause(); });
+  return {start, close};
+})();
+</script>

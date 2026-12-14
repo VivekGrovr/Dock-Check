@@ -67,7 +67,11 @@ To rebuild everything from the raw archive:
 - `GET /api/stations/<id>/prediction` → JSON (404 unknown station, 503 when fresh live data is unavailable)
 - `GET /health` → model loaded
 
-For the recorded St. George example, open [station 7002 in replay](http://127.0.0.1:8080/station/7002?replay=1). The notebook also needs Matplotlib and a Jupyter kernel. Newer offline modeling results are in [the experiments report](experiments/README.md).
+Select **How it works** on the map or [open the interactive replay](http://127.0.0.1:8080/?replay=1&station=7002). At 2:13 p.m. the replay pauses. Stay at St. George or tap **Go** beside Huron to compare the outcome at 2:38 p.m. Tap any time to revisit an observation. The back arrow returns to historical search, where **go live** opens the current map.
+
+The four October 27 observations in `fixtures/replay-counts.json` include the archive commit for each reading. The model uses only the 2:01 and 2:13 p.m. data from the original replay fixture. The 2:26 and 2:38 p.m. observations show what happened afterward. The last reading was 25 minutes after the prediction, the closest archived observation to the 24-minute forecast.
+
+The notebook also needs Matplotlib and a Jupyter kernel. Newer offline modeling results are in [the experiments report](experiments/README.md).
 
 ## Docker
 

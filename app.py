@@ -1,5 +1,6 @@
 """Flask service: live station status + 24-minute dock-shortage forecast for riders."""
 
+import json
 import threading
 from pathlib import Path
 
@@ -212,7 +213,13 @@ def create_app(fetch=fetch_feeds, clock=utc_now, artifact=None):
     @app.get("/")
     @app.get("/map")
     def home():
-        return render_template("home.html", replay=request.args.get("replay") == "1", refresh_seconds=REFRESH_SECONDS)
+        replay = request.args.get("replay") == "1"
+        # Display-only observations. load_replay() scores only the earlier pair.
+        records = None
+        if replay:
+            records = json.loads(REPLAY_PATH.with_name("replay-counts.json").read_text())
+        return render_template("home.html", replay=replay, replay_records=records,
+                               refresh_seconds=REFRESH_SECONDS)
 
     @app.get("/station/<station_id>")
     def station_page(station_id):

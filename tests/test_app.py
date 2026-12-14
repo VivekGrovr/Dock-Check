@@ -1,6 +1,10 @@
+import json
+import re
+
 import pandas as pd
 import pytest
 
+import app as service
 from app import create_app
 from gbfs import parse_feeds
 
@@ -279,3 +283,42 @@ def test_app_computes_neighbourhood_features_from_the_whole_snapshot():
     row = seen["features"].set_index("station_id").loc["A"]
     assert row["nearby_full"] == 1          # FULL is ~15 m away; it is not scored but still counts as a neighbour
     assert 0 < row["nearby_fullness"] < 1
+
+
+def test_how_it_works_links_to_the_interactive_replay_only():
+    client = make_client([])
+    live = client.get("/").get_data(as_text=True)
+    assert "How it works" in live and "/?replay=1&amp;station=7002" in live
+    assert 'id="replay-player"' not in live
+    for path in ("/?replay=1", "/?replay=1&station=7002", "/map?replay=1"):
+        page = client.get(path).get_data(as_text=True)
+        assert 'id="replay-player"' in page
+        assert 'id="replay-seek"' in page
+        assert 'id="replay-notice"' in page
+        assert 'id="replay-records"' in page
+
+
+def test_replay_observations_are_display_only(monkeypatch):
+    client = make_client([])
+    seen = []
+    score = service.score_stations
+
+    def record(frame, observed_at, artifact):
+        seen.append((observed_at, frame.set_index("station_id").loc["7002", "num_docks_available"]))
+        return score(frame, observed_at, artifact)
+
+    monkeypatch.setattr(service, "score_stations", record)
+    html = client.get("/?replay=1&station=7002").get_data(as_text=True)
+    records = re.search(r'<script id="replay-records" type="application/json">(.*?)</script>', html)
+    assert records
+    data = json.loads(records.group(1))
+    assert [row["time"] for row in data] == ["2:01 PM", "2:13 PM", "2:26 PM", "2:38 PM"]
+    assert [row["counts"]["7002"] for row in data] == [6, 3, 0, 0]
+    assert [row["counts"]["7419"] for row in data] == [24, 23, 24, 23]
+    assert data[-1]["seconds"] - data[1]["seconds"] == 25 * 60
+    assert not seen
+    report = client.get("/api/stations/7002/prediction?replay=1").get_json()
+    assert report["empty_docks"] == 3
+    assert report["forecast"]["risk"] == "high"
+    assert report["recommended"]["station_id"] == "7419"
+    assert seen == [(pd.Timestamp("2026-10-27T18:13:17Z"), 3)]

@@ -32,6 +32,7 @@
 
   h1 { font-size:1.35rem; margin:0 0 4px; letter-spacing:-.01em; }
   .sub { color:var(--muted); font-size:.92rem; margin:0 0 14px; }
+  .walkthrough { display:inline-block; margin-top:10px; color:var(--brand); font-size:.9rem; font-weight:600; padding:6px 0; }
   .search-wrap { position:relative; }
   #search {
     width:100%; padding:14px 16px 14px 44px; font-size:1.05rem; border-radius:16px;
@@ -105,6 +106,7 @@
       <button id="near" class="ghost-btn" type="button">Stations near me</button>
       <span id="asof" class="muted">Loading stations…</span>
     </div>
+    <a class="walkthrough" href="/?replay=1&amp;station=7002">{{ 'Restart St. George replay' if replay else 'How it works' }} →</a>
   </div>
 
   <div id="detail-view" hidden>
@@ -337,12 +339,22 @@ function panelSettled() {
 }
 
 async function select(id) {
+  if (REPLAY) replayPlayer.close();
   selectedId = id;
   showResults([]);
   search.value = '';
-  const res = await fetch(`/api/stations/${encodeURIComponent(id)}/prediction${QUERY}`);
-  if (!res.ok) { $('asof').textContent = res.status === 404 ? 'Station not found.' : 'Station data unavailable right now.'; return; }
-  const r = await res.json();
+  let r;
+  try {
+    const res = await fetch(`/api/stations/${encodeURIComponent(id)}/prediction${QUERY}`);
+    if (!res.ok) throw new Error(String(res.status));
+    r = await res.json();
+  } catch (error) {
+    if (selectedId !== id) return;
+    deselect();
+    $('asof').textContent = error.message === '404' ? 'Station not found.' : 'Station data unavailable. Please retry.';
+    return;
+  }
+  if (selectedId !== id) return;
   document.body.classList.add('selected');
   syncDots();
   $('search-view').hidden = true;
@@ -350,11 +362,13 @@ async function select(id) {
   const options = render(r);
   const params = new URLSearchParams(location.search); params.set('station', id);
   history.replaceState(null, '', '?' + params);
+  if (REPLAY && id === '7002' && replayPlayer.start(r, options)) return;
   await panelSettled();
-  focusMap(r, options);
+  if (selectedId === id) focusMap(r, options);
 }
 
 function deselect() {
+  if (REPLAY) replayPlayer.close();
   selectedId = null;
   focus.clearLayers();
   document.body.classList.remove('selected');
@@ -369,9 +383,12 @@ function deselect() {
 $('back').addEventListener('click', deselect);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && selectedId) deselect(); });
 
+</script>
+{% if replay %}{% include "_replay.html" %}{% endif %}
+<script>
 loadStations().then(() => {
   const wanted = new URLSearchParams(location.search).get('station');
-  if (wanted) select(wanted);
+  if (stations.length && (wanted || REPLAY)) select(wanted || '7002');
 });
 if (!REPLAY) setInterval(async () => { await loadStations(); if (selectedId) select(selectedId); }, REFRESH_MS);
 </script>
