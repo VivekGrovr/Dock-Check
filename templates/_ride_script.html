@@ -1,0 +1,139 @@
+<script>
+const ride = (() => {
+  const google = {{ google_routes | tojson }};
+  const locate = $('locate-ride'), minutes = $('ride-time'), note = $('ride-note');
+  const summary = $('ride-summary'), source = $('ride-source'), clear = $('ride-clear');
+  const time = new Intl.DateTimeFormat('en-CA', {timeZone:'America/Toronto', hour:'numeric', minute:'2-digit', hour12:true});
+  const hint = google ? 'Shares your start and destination with Google Maps for one bike trip.'
+    : 'GPS gives a rough estimate. For a cycling route, enter the minutes from Google Maps.';
+  let base, operation = 0, controller, current;
+
+  function cancel() {
+    operation++;
+    controller?.abort();
+    locate.disabled = false;
+    locate.textContent = 'Use my location';
+  }
+
+  function close() {
+    cancel();
+    base = null;
+    current = null;
+    document.body.classList.remove('google-trip', 'planning');
+    clear.hidden = true;
+    summary.textContent = 'When will you arrive?';
+    note.textContent = hint;
+    source.replaceChildren();
+    minutes.value = '';
+  }
+
+  function show(report, autoLocate) {
+    base = report;
+    $('ride-link').href = report.directions_url;
+    if (autoLocate && $('ride-auto').checked) start();
+  }
+
+  function result(report, method) {
+    const a = report.arrival;
+    document.body.classList.add('planning');
+    document.body.classList.toggle('google-trip', method === 'google');
+    clear.textContent = method === 'google' ? 'Back to map' : 'Clear';
+    clear.hidden = false;
+    current = {report, options:render(report)};
+    summary.textContent = a.minutes + ' min · Arrive ' + time.format(new Date(a.eta));
+    source.replaceChildren();
+    if (method === 'google') {
+      source.append(el('span', {className:'provider', textContent:'Google Maps'}),
+        ' Cycling routes are in beta and may miss bike paths. ',
+        el('a', {href:'/ride-info', target:'_blank', rel:'noopener', textContent:'Terms & privacy'}));
+    } else {
+      source.textContent = method === 'estimate' ? 'Rough GPS estimate · 15 km/h, 25% extra distance' : 'Entered ride time · Toronto';
+    }
+    const horizon = report.horizon_minutes;
+    const at = time.format(new Date(a.forecast_time));
+    if (a.target_minutes == null) {
+      note.textContent = 'Beyond the 36-minute forecast range. Check again closer to arrival.';
+    } else if (!a.matched) {
+      note.textContent = 'The ' + a.target_minutes + '-minute model is unavailable. See the ' + horizon + '-min reference below.';
+    } else if (report.status === 'open') {
+      note.textContent = 'Closest forecast · ' + horizon + ' min from the station reading (' + at + ')';
+    } else {
+      note.textContent = 'No forecast for this station. Check nearby options below.';
+    }
+    if (!a.matched && report.forecast) {
+      $('sel-badge').textContent = horizon + '-min reference · ' + (report.forecast.risk === 'high' ? 'High risk' : 'Likely space');
+    }
+    const title = $('alt').querySelector('.alt-title');
+    if (title) title.textContent += ' · ' + horizon + '-min outlook';
+    $('panel').scrollTop = 0;
+    if (method !== 'google') focusMap(report, current.options);
+  }
+
+  async function start(manual) {
+    if (!base) return;
+    cancel();
+    const id = base.station_id, token = operation;
+    const station = stations.find(s => s.station_id === id);
+    locate.disabled = true;
+    locate.textContent = manual ? 'Checking…' : 'Locating…';
+    note.textContent = manual ? 'Checking the forecast…' : 'Finding your current location…';
+    let method = 'manual', body = {minutes:manual};
+    try {
+      if (!manual) {
+        if (!navigator.geolocation || !isSecureContext) throw Error('Location needs HTTPS. Enter ride minutes instead.');
+        const pos = await new Promise((resolve, reject) => {
+          navigator.geolocation.getCurrentPosition(resolve, () => reject(Error('Location unavailable. Enter ride minutes or allow location access.')),
+            {timeout:9000, maximumAge:30000, enableHighAccuracy:true});
+        });
+        if (token !== operation) return;
+        const {latitude:lat, longitude:lon} = pos.coords;
+        if (google) {
+          body = {origin:{lat, lon}};
+          method = 'google';
+        } else {
+          const metres = L.latLng(lat,lon).distanceTo([station.lat,station.lon]);
+          body = {minutes:Math.max(1, Math.ceil(metres * 1.25 / 250))};
+          if (body.minutes > 240) throw Error('Too far for a Toronto bike trip. Enter ride minutes instead.');
+          method = 'estimate';
+        }
+      }
+      note.textContent = method === 'google' ? 'Checking cycling time with Google Maps…' : 'Checking the forecast…';
+      controller = new AbortController();
+      const response = await fetch('/api/stations/' + encodeURIComponent(id) + '/arrival', {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body), signal:controller.signal
+      });
+      const report = await response.json();
+      if (token !== operation) return;
+      if (!response.ok) throw Error(report.error || 'Could not check your trip.');
+      result(report, method);
+      minutes.value = '';
+    } catch (error) {
+      if (token !== operation) return;
+      const original = base;
+      close();
+      show(original, false);
+      focusMap(original, render(original));
+      note.textContent = error instanceof TypeError || error instanceof SyntaxError
+        ? 'Could not check ride time. Retry or enter minutes.' : error.message;
+    } finally {
+      if (token === operation) cancel();
+    }
+  }
+
+  locate.onclick = () => start();
+  $('ride-form').onsubmit = e => { e.preventDefault(); minutes.blur(); start(minutes.valueAsNumber); };
+  clear.onclick = () => {
+    const original = base;
+    close();
+    show(original, false);
+    focusMap(original, render(original));
+  };
+  function fitAfterTransition(report, options) {
+    if (document.body.classList.contains('google-trip')) return;
+    if (current) focusMap(current.report, current.options);
+    else focusMap(report, options);
+  }
+
+  return {show, close, fitAfterTransition};
+})();
+</script>

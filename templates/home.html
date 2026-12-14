@@ -106,7 +106,13 @@
       <button id="near" class="ghost-btn" type="button">Stations near me</button>
       <span id="asof" class="muted">Loading stations…</span>
     </div>
+    {% if not replay %}
+    <label id="ride-opt"><input type="checkbox" id="ride-auto">
+      {{ 'Share my location with Google Maps for cycling time on station selection' if google_routes else 'Estimate cycling time from my location when I pick a station' }}
+    </label>
+    {% endif %}
     <a class="walkthrough" href="/?replay=1&amp;station=7002">{{ 'Restart St. George replay' if replay else 'How it works' }} →</a>
+    {% if not replay %}<a href="/ride-info" class="muted" style="float:right;margin-top:17px" target="_blank" rel="noopener">Terms & privacy</a>{% endif %}
   </div>
 
   <div id="detail-view" hidden>
@@ -115,6 +121,7 @@
       <h2 id="sel-name"></h2>
       <span></span>
     </div>
+    {% if not replay %}{% include "_ride.html" %}{% endif %}
     <div class="badge-wrap"><span id="sel-badge" class="pill"></span></div>
     <table><tbody id="sel-table"></tbody></table>
     <div id="alt"></div>
@@ -338,8 +345,11 @@ function panelSettled() {
   });
 }
 
-async function select(id) {
+let selection = 0;
+async function select(id, autoLocate = true) {
+  const requestId = ++selection;
   if (REPLAY) replayPlayer.close();
+  else ride.close();
   selectedId = id;
   showResults([]);
   search.value = '';
@@ -349,26 +359,31 @@ async function select(id) {
     if (!res.ok) throw new Error(String(res.status));
     r = await res.json();
   } catch (error) {
-    if (selectedId !== id) return;
+    if (requestId !== selection) return;
     deselect();
     $('asof').textContent = error.message === '404' ? 'Station not found.' : 'Station data unavailable. Please retry.';
     return;
   }
-  if (selectedId !== id) return;
+  if (requestId !== selection) return;
   document.body.classList.add('selected');
   syncDots();
   $('search-view').hidden = true;
   $('detail-view').hidden = false;
   const options = render(r);
+  if (!REPLAY) ride.show(r, autoLocate);
   const params = new URLSearchParams(location.search); params.set('station', id);
   history.replaceState(null, '', '?' + params);
   if (REPLAY && id === '7002' && replayPlayer.start(r, options)) return;
   await panelSettled();
-  if (selectedId === id) focusMap(r, options);
+  if (requestId !== selection) return;
+  if (REPLAY) focusMap(r, options);
+  else ride.fitAfterTransition(r, options);
 }
 
 function deselect() {
+  selection++;
   if (REPLAY) replayPlayer.close();
+  else ride.close();
   selectedId = null;
   focus.clearLayers();
   document.body.classList.remove('selected');
@@ -384,12 +399,12 @@ $('back').addEventListener('click', deselect);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && selectedId) deselect(); });
 
 </script>
-{% if replay %}{% include "_replay.html" %}{% endif %}
+{% if replay %}{% include "_replay.html" %}{% else %}{% include "_ride_script.html" %}{% endif %}
 <script>
 loadStations().then(() => {
   const wanted = new URLSearchParams(location.search).get('station');
   if (stations.length && (wanted || REPLAY)) select(wanted || '7002');
 });
-if (!REPLAY) setInterval(async () => { await loadStations(); if (selectedId) select(selectedId); }, REFRESH_MS);
+if (!REPLAY) setInterval(async () => { await loadStations(); if (selectedId) select(selectedId, false); }, REFRESH_MS);
 </script>
 </body></html>

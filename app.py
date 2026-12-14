@@ -1,13 +1,16 @@
-"""Flask service: live station status + 24-minute dock-shortage forecast for riders."""
+"""Flask service: live station status and dock-shortage forecasts for riders."""
 
 import json
+import os
 import threading
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import requests
 from flask import Flask, abort, jsonify, render_template, request
 
+import arrival
 from features import add_neighbor_features
 from gbfs import fetch_feeds, parse_feeds
 from predict import load_artifact, predict_risk
@@ -162,6 +165,8 @@ def station_report(scored, station_id, observed_at, warming_up, mode, artifact):
 def create_app(fetch=fetch_feeds, clock=utc_now, artifact=None):
     app = Flask(__name__)
     artifact = artifact if artifact is not None else load_artifact()
+    models = arrival.load_models(artifact)
+    app.config["GOOGLE_ROUTES_API_KEY"] = os.getenv("GOOGLE_ROUTES_API_KEY", "")
     live = LiveData(fetch)
 
     def snapshot():
@@ -188,6 +193,54 @@ def create_app(fetch=fetch_feeds, clock=utc_now, artifact=None):
         if report is None:
             return jsonify({"error": f"Unknown station {station_id}"}), 404
         return jsonify(report)
+
+    @app.post("/api/stations/<station_id>/arrival")
+    def arrival_prediction(station_id):
+        """Use one live snapshot for the destination and all alternatives."""
+        body = request.get_json(silent=True)
+        if (request.args.get("replay") == "1" or not isinstance(body, dict)
+                or set(body) not in ({"minutes"}, {"origin"})):
+            return jsonify(error="Choose a ride time or your location."), 400
+        minutes = body.get("minutes")
+        if "minutes" in body and (type(minutes) is not int or not 1 <= minutes <= 240):
+            return jsonify(error="Enter a ride time from 1 to 240 minutes."), 400
+        if "origin" in body:
+            if not arrival.valid_origin(body["origin"]):
+                return jsonify(error="Outside Toronto. Enter a ride time instead."), 400
+            key = app.config["GOOGLE_ROUTES_API_KEY"]
+            if not key:
+                return jsonify(error="Google routing is unavailable. Enter a ride time."), 503
+
+        frame, observed_at, warming_up = live.current(clock())
+        destination = frame[frame["station_id"] == station_id]
+        if destination.empty:
+            return jsonify(error="Unknown station"), 404
+        if "origin" in body:
+            try:
+                minutes = arrival.cycling_minutes(body["origin"], destination.iloc[0], key)
+            except (requests.RequestException, ValueError, KeyError, IndexError, TypeError):
+                return jsonify(error="No cycling time from Google Maps. Enter ride minutes."), 502
+
+        now = clock()
+        age = (now - observed_at).total_seconds() / 60
+        target = arrival.target_horizon(minutes, age)
+        # Keep the regular report as an explicitly labelled reference if unmatched.
+        model = models.get(target, artifact)
+        scored = score_stations(frame, observed_at, model)
+        report = station_report(scored, station_id, observed_at, warming_up, "live", model)
+        eta = now + pd.Timedelta(minutes=minutes)
+        forecast_time = observed_at + pd.Timedelta(minutes=report["horizon_minutes"])
+        report["arrival"] = {
+            "minutes": minutes,
+            "eta": eta.isoformat(),
+            "forecast_time": forecast_time.isoformat(),
+            "target_minutes": target,
+            "matched": target in models,
+            "available_minutes": sorted(models),
+        }
+        response = jsonify(report)
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     @app.get("/api/stations")
     def station_list():
@@ -219,7 +272,12 @@ def create_app(fetch=fetch_feeds, clock=utc_now, artifact=None):
         if replay:
             records = json.loads(REPLAY_PATH.with_name("replay-counts.json").read_text())
         return render_template("home.html", replay=replay, replay_records=records,
+                               google_routes=bool(app.config["GOOGLE_ROUTES_API_KEY"]),
                                refresh_seconds=REFRESH_SECONDS)
+
+    @app.get("/ride-info")
+    def ride_info():
+        return render_template("ride_info.html")
 
     @app.get("/station/<station_id>")
     def station_page(station_id):

@@ -9,6 +9,7 @@
   <h1>{{ r.name }}</h1>
   <p class="sub">Data as of {{ r.observed_local }}{% if r.mode == "live" %} · refreshes every 12 min{% endif %}</p>
 
+  {% if r.mode == "live" %}<p><a href="/?station={{ r.station_id | urlencode }}">Check cycling time and arrival forecast →</a></p>{% endif %}
   <div class="card">
     <div class="muted">Empty docks right now</div>
     <div class="big">{{ r.empty_docks }}<span class="muted" style="font-size:1rem"> / {{ r.capacity }}</span></div>

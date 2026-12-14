@@ -1,0 +1,66 @@
+<style>
+  body.selected #panel { max-height: min(70vh, calc(100% - 160px)); background:rgba(255,255,255,.89); }
+  body.selected #legend { display:none; }
+  #ride { margin:12px 0; padding:12px; border-radius:16px; background:#edf5ff; color:#173651; }
+  #ride .ride-row, #ride form { display:flex; align-items:center; gap:7px; }
+  #ride .ride-row { justify-content:space-between; flex-wrap:wrap; }
+  #ride a, #ride-opt a { color:var(--brand); font-weight:600; }
+  #ride a { font-size:.82rem; }
+  #ride form { margin-top:9px; }
+  #ride button, #ride input { min-height:42px; border-radius:11px; border:0; touch-action:manipulation; }
+  #ride button { font-weight:650; cursor:pointer; background:var(--brand); color:white; font-size:.88rem; }
+  #ride button:active { transform:scale(.98); }
+  #ride button:disabled { opacity:.65; }
+  #ride #locate-ride { flex:1; padding:6px 8px; }
+  #ride input { text-align:center; font-size:16px; padding:4px; width:60px; background:white; border:1px solid #bacfe3; appearance:textfield; }
+  #ride input::-webkit-inner-spin-button { appearance:none; }
+  #ride #ride-set { background:#d7e8fc; color:#084b8e; padding:6px 12px; }
+  #ride-note, #ride-source, #ride-opt { font-size:.81rem; line-height:1.4; color:#3e556a; }
+  #ride-note { margin-top:7px; }
+  #ride-opt { display:flex; align-items:center; gap:7px; margin-top:12px; cursor:pointer; }
+  #ride-opt input { accent-color:var(--brand); min-width:18px; height:18px; margin:0; }
+  #ride-summary { font-size:1.06rem; letter-spacing:-.025em; }
+  #ride-source:not(:empty) { margin-top:5px; }
+  #ride .provider { background:white; color:#1f1f1f; font:500 14px Arial,sans-serif; padding:4px 6px; display:inline-block; border-radius:5px; }
+  #ride #ride-clear { margin-left:auto; min-height:32px; padding:0 4px; color:var(--brand); background:none; }
+  #ride .ride-links { display:flex; align-items:center; gap:8px; }
+  body.planning:not(.google-trip) #ride { padding:9px 12px; }
+  body.planning:not(.google-trip) #ride-note { margin-top:4px; }
+  body.planning:not(.google-trip) #sel-table tr:nth-child(2) { display:none; }
+  body.planning #sel-table td, body.planning #sel-table th { padding:5px; }
+  body.planning #ride form { margin-top:6px; }
+  body.planning #ride { margin-bottom:8px; }
+  #ride-opt { min-height:32px; }
+  @media(max-height:740px) {
+    #search-view #results { max-height:27vh; }
+    body:not(.selected):has(#results li) #legend { display:none; }
+  }
+  body.google-trip #map { visibility:hidden; }
+  body.google-trip { background:#edf3f8; }
+  body.google-trip #panel { max-height:calc(100% - 30px - env(safe-area-inset-bottom)); background:white; }
+  @media(max-width:370px) {
+    body.selected #panel { padding:12px; }
+    #ride { padding:9px; }
+    #ride form { gap:5px; }
+    #ride button { font-size:13px; }
+    #ride #ride-set { padding:6px 9px; }
+  }
+</style>
+<section id="ride" aria-label="Cycling arrival">
+  <div class="ride-row">
+    <strong id="ride-summary">When will you arrive?</strong>
+    <div class="ride-links">
+      <a id="ride-link" target="_blank" rel="noopener noreferrer">Google Maps ↗</a>
+      <button type="button" id="ride-clear" aria-label="Clear trip and return to station map" hidden>Clear</button>
+    </div>
+  </div>
+  <div id="ride-source"></div>
+  <form id="ride-form">
+    <button type="button" id="locate-ride">Use my location</button>
+    <span class="muted">or</span>
+    <input id="ride-time" aria-label="Cycling time in minutes" type="number" inputmode="numeric" placeholder="Min" min="1" max="240" required>
+    <button id="ride-set" type="submit">Check</button>
+  </form>
+  <div id="ride-note" role="status"></div>
+
+</section>

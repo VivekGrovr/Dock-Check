@@ -322,3 +322,111 @@ def test_replay_observations_are_display_only(monkeypatch):
     assert report["forecast"]["risk"] == "high"
     assert report["recommended"]["station_id"] == "7419"
     assert seen == [(pd.Timestamp("2026-10-27T18:13:17Z"), 3)]
+
+
+@pytest.mark.parametrize("ride,age,expected", [
+    (1, 0, 12), (17, 0, 12), (18, 0, 24), (16, 3, 24), (24, 0, 24),
+    (29, 0, 24), (30, 0, 36), (36, 0, 36), (37, 0, None),
+])
+def test_nearest_arrival_horizon(ride, age, expected):
+    assert service.arrival.target_horizon(ride, age) == expected
+
+
+def test_missing_model_returns_explicit_reference(monkeypatch):
+    monkeypatch.setattr(service.arrival, "load_models", lambda model: {24: model})
+    client = make_client([feeds(DOWNTOWN)])
+    for minutes, target in [(11, 12), (34, 36), (42, None)]:
+        response = client.post("/api/stations/A/arrival", json={"minutes": minutes})
+        report = response.get_json()
+        assert response.headers["Cache-Control"] == "no-store"
+        assert report["arrival"]["target_minutes"] == target
+        assert not report["arrival"]["matched"]
+        assert report["arrival"]["available_minutes"] == [24]
+        assert report["horizon_minutes"] == 24
+
+
+def test_arrival_uses_selected_model_for_neighbours(monkeypatch):
+    short = FakeArtifact()
+    short.horizon_minutes = 12
+    short.threshold = 0  # All open stations trigger a warning for this test.
+    long = FakeArtifact()
+    long.horizon_minutes = 36
+    monkeypatch.setattr(service.arrival, "load_models",
+                        lambda model: {12: short, 24: model, 36: long})
+    client = make_client([feeds(DOWNTOWN)])
+    for ride, horizon in [(10, 12), (23, 24), (32, 36)]:
+        response = client.post("/api/stations/A/arrival", json={"minutes": ride})
+        report = response.get_json()
+        assert report["arrival"]["matched"]
+        assert report["horizon_minutes"] == horizon
+        assert report["forecast"]["risk"] == ("high" if horizon == 12 else "low")
+        assert bool(report["fallback_options"]) == (horizon == 12)
+        assert report["recommended"] is None
+        assert pd.Timestamp(report["arrival"]["eta"]) == NOW + pd.Timedelta(minutes=ride)
+
+
+def test_google_cycling_time_uses_server_station(monkeypatch):
+    class Response:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"routes": [{"duration": "1201s"}]}
+
+    def route(url, **kwargs):
+        assert url == "https://routes.googleapis.com/directions/v2:computeRoutes"
+        assert kwargs["headers"]["X-Goog-Api-Key"] == "test-only"
+        assert kwargs["headers"]["X-Goog-FieldMask"] == "routes.duration"
+        assert kwargs["json"]["travelMode"] == "BICYCLE"
+        assert kwargs["json"]["destination"]["location"]["latLng"] == {
+            "latitude": 43.65, "longitude": -79.38,
+        }
+        return Response()
+
+    monkeypatch.setattr(service.requests, "post", route)
+    client = make_client([feeds(DOWNTOWN)])
+    client.application.config["GOOGLE_ROUTES_API_KEY"] = "test-only"
+    origin = {"lat": 43.66777, "lon": -79.41234}
+    response = client.post("/api/stations/A/arrival", json={"origin": origin})
+    report = response.get_json()
+    assert report["arrival"]["minutes"] == 21
+    assert report["arrival"]["matched"]
+    assert report["horizon_minutes"] == 24
+    assert "43.66777" not in response.get_data(as_text=True)
+    assert "test-only" not in client.get("/").get_data(as_text=True)
+
+
+def test_no_google_key_or_route(monkeypatch):
+    client = make_client([feeds(DOWNTOWN)])
+    origin = {"origin": {"lat": 43.66, "lon": -79.4}}
+    url = "/api/stations/A/arrival"
+    client.application.config["GOOGLE_ROUTES_API_KEY"] = ""
+    assert client.post(url, json=origin).status_code == 503
+    client.application.config["GOOGLE_ROUTES_API_KEY"] = "test-only"
+
+    def timeout(*args, **kwargs):
+        raise service.requests.Timeout()
+
+    monkeypatch.setattr(service.requests, "post", timeout)
+    assert client.post(url, json=origin).status_code == 502
+    assert client.post(url, json={"minutes": 24}).status_code == 200
+
+
+@pytest.mark.parametrize("body", [
+    {}, {"minutes": 0}, {"minutes": 241}, {"minutes": True}, {"minutes": 1.5},
+    {"origin": {"lat": 0, "lon": 0}}, {"origin": [], "minutes": 1},
+])
+def test_invalid_arrival_request(body):
+    assert make_client([]).post("/api/stations/A/arrival", json=body).status_code == 400
+
+
+def test_ride_planner_is_live_only():
+    client = make_client([feeds(DOWNTOWN)])
+    assert b'id="ride-form"' in client.get("/").data
+    assert b'id="ride-form"' not in client.get("/?replay=1").data
+    assert client.get("/ride-info").status_code == 200
+    assert client.post("/api/stations/A/arrival?replay=1", json={"minutes": 12}).status_code == 400
+    assert client.post("/api/stations/unknown/arrival", json={"minutes": 12}).status_code == 404
+    report = client.post("/api/stations/FULL/arrival", json={"minutes": 24}).get_json()
+    assert report["forecast"] is None
+    assert report["recommended"]["station_id"] == "A"
