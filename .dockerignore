@@ -6,3 +6,7 @@ tests/
 .git/
 __pycache__/
 .pytest_cache/
+
+# Keep local graph caches and temporary Google credentials out of builds.
+graphify-out/
+gha-creds-*.json
