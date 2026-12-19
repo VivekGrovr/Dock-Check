@@ -8,6 +8,13 @@ A phone-first web app for Bike Share Toronto riders returning a bike. Pick a sta
 
 Course: Full Stack Data Science Systems (CRN-18165). Pipeline: notebook → scripts → Flask API → Docker → cloud.
 
+## Project report and demo
+
+- [Full-stack technical report](docs/Dock_Check_Technical_Report.docx)
+- [Interactive St. George replay animation](docs/demo/dock-check-map-replay.html). Download the HTML file and open it in a browser to play the animation.
+- [Play the historical replay in the hosted app](https://dock-check-6obyxaboxa-pd.a.run.app/?replay=1&station=7002)
+- [Open the live Dock Check app](https://dock-check-6obyxaboxa-pd.a.run.app/)
+
 ## Data
 
 The project covers **Bike Share Toronto** only — the city's docked bike-share system, run by the Toronto Parking Authority (its live feed is hosted on PBSC Urban Solutions' platform). Dockless services are out of scope because they have no docks to fill.
